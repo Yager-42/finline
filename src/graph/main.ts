@@ -356,13 +356,25 @@ function showPicker(text: string, candidates: Candidate[]): void {
 
 const laneColor = (i: number) => `var(--lane-${i % LANE_COLORS})`
 
+/** The first tag on a detached HEAD's commit, when that commit is loaded. */
+function detachedTag(): string | undefined {
+  const head = commits.find((c) => c.refs.some((r) => r.kind === 'detached'))
+  return head?.refs.find((r) => r.kind === 'tag')?.name
+}
+
 function renderHeader(): void {
   repoEl.textContent = repo?.name ?? 'Finline'
   // Shown on a detached HEAD too: the dropdown is the way back to a branch.
   branchEl.hidden = !repo
   branchEl.classList.toggle('detached', Boolean(repo && !repo.branch))
-  branchNameEl.textContent = repo?.branch ?? 'detached'
-  branchEl.setAttribute('aria-label', repo?.branch ? `Branch ${repo.branch}: switch branch or tag` : 'HEAD is detached: switch branch or tag')
+  const tag = repo?.branch ? undefined : detachedTag()
+  branchNameEl.textContent = repo?.branch ?? tag ?? 'detached'
+  branchEl.setAttribute(
+    'aria-label',
+    repo?.branch
+      ? `Branch ${repo.branch}: switch branch or tag`
+      : `HEAD is detached${tag ? ` at tag ${tag}` : ''}: switch branch or tag`
+  )
   switchRepoEl.classList.toggle('on', pickedRepo)
   const where = repo ? `${repo.path}\n` : ''
   switchRepoEl.title = `${where}${pickedRepo ? 'Picked: not following the focused workspace. Click to change' : 'Click to show another repository'}`
