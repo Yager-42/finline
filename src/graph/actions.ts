@@ -952,6 +952,9 @@ export function createToolbar(): { node: HTMLElement; render(status: RepoStatus 
   const stashButton = button('Stash', ICONS.stash, () => void stashFlow())
   let last: RepoStatus | null = null
   const changeCount = (status: RepoStatus) => status.staged + status.unstaged + status.untracked
+  // At most 3 characters: the toolbar's label breakpoint in style.css fits no wider count, and
+  // the tooltips give the exact number.
+  const countText = (n: number) => (n === 0 ? '' : n > 999 ? '1k+' : String(n))
   const blockedBy = (status: RepoStatus) =>
     status.operation ? `Finish the ${status.operation} first` : status.conflicts > 0 ? 'Resolve the conflicts first' : ''
 
@@ -990,9 +993,9 @@ export function createToolbar(): { node: HTMLElement; render(status: RepoStatus 
     pullButton.b.disabled = busy || !status.upstream
     pushButton.b.disabled = busy || !remote || !status.branch
     stashButton.b.disabled = busy || changes === 0 || blocked !== ''
-    pullButton.count.textContent = status.behind ? String(status.behind) : ''
-    pushButton.count.textContent = status.ahead ? String(status.ahead) : ''
-    stashButton.count.textContent = changes ? String(changes) : ''
+    pullButton.count.textContent = countText(status.behind)
+    pushButton.count.textContent = countText(status.ahead)
+    stashButton.count.textContent = countText(changes)
     node.classList.toggle('busy', busy)
   }
   busyListeners.add(() => render(last))

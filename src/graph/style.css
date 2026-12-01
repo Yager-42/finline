@@ -888,7 +888,8 @@ button.tree-row:hover .name {
 
 /* Hide all four labels together below 356px content-box (372px panel) so none truncate:
    widest button ("Stash" + 2-digit count) needs ~83px (14 icon + 5 gap + ~31 label + 5 gap + ~14 count + 12 pad + 2 border);
-   4 equal buttons at 86px + 3×4px gaps = 356px. Visually hidden to keep labels in the accessibility tree,
+   4 equal buttons at 86px + 3×4px gaps = 356px. Measured in Chromium, 3-character counts still fit and 4 do not,
+   so createToolbar shows at most 3 (999, then "1k+"). Visually hidden to keep labels in the accessibility tree,
    and counts move out of flow so every icon stays centred. */
 @container toolbar (max-width: 355px) {
   .tool-label {
