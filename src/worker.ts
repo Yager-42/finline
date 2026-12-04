@@ -1,4 +1,4 @@
-// Finline's worker: finds the focused workspace's repository (local, in WSL, or remote via SSH),
+// Finline's worker: finds the focused workspace's repository (local or in WSL),
 // reads it with git, runs the git actions the panel asks for, and watches/polls the repo so open panels refresh.
 import { watch, type FSWatcher } from 'node:fs'
 import { readFile } from 'node:fs/promises'
@@ -8,8 +8,6 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import { AUTH_FAILURE, buildArgs, CONFLICT, isRemoteAction, stashTarget } from './actions'
 import {
   currentBranch,
-  getRepoHost,
-  git,
   gitDirs,
   gitVersion,
   readCommitDetails,
@@ -19,12 +17,10 @@ import {
   readStatus,
   readUntrackedOfStash,
   readWorktreeChanges,
-  registerRepoHost,
   remoteNames,
   runGit,
   stashAt
 } from './git'
-import { getSshTargetMap, resolveRemoteWorkspace, selectRemoteWorkspace } from './remote'
 import { wslFingerprint, wslLookupError, wslTarget, type WslTarget } from './wsl.ts'
 import type { ActionResult, Candidate, DetailsLoad, GraphLoad, RefsLoad, StatusLoad, WorktreeLoad } from './types'
 
@@ -74,13 +70,13 @@ async function devOverride(): Promise<string | null> {
   }
 }
 
-// Stores workspace ID for a resolved path so git.terminal can open a terminal even for remote worktrees
+// Workspace id of each resolved path, so git.terminal can open a terminal for workspaces
+// workspace.list leaves out (WSL runtime).
 const workspaceIdByPath = new Map<string, string>()
 
 async function resolveRepo(orca: OrcaWorkerApi, preferredPath?: string): Promise<Resolved> {
   const override = await devOverride()
   if (override) {
-    registerRepoHost(override, null)
     return { ok: true, path: override, resolvedBy: 'dev override (.orca/dev-repo.txt)' }
   }
 
@@ -93,7 +89,6 @@ async function resolveRepo(orca: OrcaWorkerApi, preferredPath?: string): Promise
   const id = context.workspaceId
   const byId = id ? workspaces.filter((w) => w.id === id || `${w.projectId}::${w.path}` === id) : []
   const found = (w: { path: string; id: string }, resolvedBy: string): Resolved => {
-    registerRepoHost(w.path, null)
     workspaceIdByPath.set(w.path, w.id)
     return { ok: true, path: w.path, resolvedBy, workspaceId: w.id }
   }
@@ -122,55 +117,23 @@ async function resolveRepo(orca: OrcaWorkerApi, preferredPath?: string): Promise
     }
   }
 
-  // If remote workspaces were reported directly by workspace.list
-  const remoteMatches = matches.filter((w) => !isLocal(w.hostId))
-  if (remoteMatches.length > 0) {
-    const targetMap = await getSshTargetMap()
-    // Only hosts we can map to an SSH alias: a raw hostId may not be one, and git would run elsewhere.
-    const resolvable = remoteMatches.flatMap((w) => {
-      const sshHost = w.hostId ? targetMap.get(w.hostId) : undefined
-      return sshHost ? [{ path: w.path, sshHost, workspaceId: w.id, branch: w.branch ?? undefined, name: basename(w.path) }] : []
-    })
-    if (resolvable.length === 0) {
-      return {
-        ok: false,
-        reason: 'not-found',
-        message: `"${context.displayName}" is on a remote host whose SSH alias Finline can't find.`
-      }
+  // Workspaces on another host (SSH, a paired machine): plugins can't yet learn how to reach the
+  // host, and Finline never guesses one, so git never runs there.
+  if (matches.some((w) => !isLocal(w.hostId))) {
+    return {
+      ok: false,
+      reason: 'not-found',
+      message: `"${context.displayName}" is on a remote host. Finline doesn't support remote workspaces yet.`
     }
-    // Same picker and pinning as local repos when several remote workspaces match.
-    const picked = selectRemoteWorkspace(resolvable, context, preferredPath)
-    if (!picked.ok) return picked
-    registerRepoHost(picked.path, picked.sshHost)
-    if (picked.workspaceId) workspaceIdByPath.set(picked.path, picked.workspaceId)
-    return { ok: true, path: picked.path, resolvedBy: picked.resolvedBy, workspaceId: picked.workspaceId }
   }
 
   // Workspaces of Orca's WSL runtime can be missing from workspace.list; the id still names
   // the path, which is usable when it exists inside a WSL distribution.
   const idPath = id?.includes('::') ? id.slice(id.indexOf('::') + 2) : null
   if (idPath && (await wslTarget(idPath))) {
-    registerRepoHost(idPath, null)
     if (id) workspaceIdByPath.set(idPath, id)
     return { ok: true, path: idPath, resolvedBy: 'workspace id (WSL path)', workspaceId: id }
   }
-
-  // Last resort: remote workspaces workspace.list doesn't report, from Orca's profile state (macOS).
-  const remoteResolved = await resolveRemoteWorkspace(context, preferredPath)
-  if (remoteResolved.ok) {
-    registerRepoHost(remoteResolved.path, remoteResolved.sshHost)
-    if (remoteResolved.workspaceId) {
-      workspaceIdByPath.set(remoteResolved.path, remoteResolved.workspaceId)
-    }
-    return {
-      ok: true,
-      path: remoteResolved.path,
-      resolvedBy: remoteResolved.resolvedBy,
-      workspaceId: remoteResolved.workspaceId
-    }
-  }
-
-  if (remoteResolved.reason === 'ambiguous') return remoteResolved
 
   orca.log(
     `no workspace matches ${JSON.stringify(context)}; listed: ${JSON.stringify(
@@ -198,7 +161,6 @@ const IN_GIT_DIR = /^\.git([\\/]|$)/
 export default function activate(orca: OrcaWorkerApi): void {
   let watchedPath: string | null = null
   let timer: ReturnType<typeof setTimeout> | null = null
-  let lastHeadHash: string | null = null
 
   // Repos graph.load has resolved: commit.details runs git only in one of these.
   const served = new Set<string>()
@@ -208,31 +170,6 @@ export default function activate(orca: OrcaWorkerApi): void {
     if (watchedPath === path && (watcher || poller)) return true
     stopWatching()
     watchedPath = path
-
-    const sshHost = getRepoHost(path)
-    if (sshHost) {
-      // Remote repository: poll git rev-parse HEAD every 3 seconds for ref changes
-      try {
-        lastHeadHash = (await git(path, ['rev-parse', 'HEAD'])).trim()
-      } catch {
-        lastHeadHash = null
-      }
-      poller = setInterval(async () => {
-        if (watchedPath !== path) return
-        try {
-          const currentHead = (await git(path, ['rev-parse', 'HEAD'])).trim()
-          if (lastHeadHash && currentHead !== lastHeadHash) {
-            lastHeadHash = currentHead
-            orca.log(`remote repo changed (${path}), notifying panels`)
-            orca.panels.post('repo.changed', { path })
-          }
-        } catch {
-          // Ignore transient errors
-        }
-      }, 3000)
-      orca.log(`watching remote repo ${sshHost}:${path} (poll 3s)`)
-      return true
-    }
 
     try {
       const target = await wslTarget(path)

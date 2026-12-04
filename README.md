@@ -50,7 +50,9 @@ Finline is a **full-access** plugin (`trusted-worker`): Orca asks you to approve
 
 - **Runs a worker process** that calls your system `git` in the focused workspace's folder and
   watches that repository's `.git` folder for changes. It reads on its own; it changes the
-  repository only when you pick an action, with fixed git arguments it validates first.
+  repository only when you pick an action, with fixed git arguments it validates first. On
+  Windows, for a repository inside WSL, it runs that git through `wsl.exe`. It runs no other
+  program and reads none of Orca's own files.
 - **`workspace:read`**: reads the focused workspace's name and branch, and the list of workspaces,
   to find which repository to show.
 - **`agent:read`**: sees whether an agent is working in the workspace, to warn you before an
@@ -66,9 +68,8 @@ remotes through git, with your git credentials.
 - Orca does not yet tell plugins the focused workspace's folder, so Finline matches it by name and
   branch. When two workspaces share both (for example two worktrees on `develop`), Finline asks you
   once which repository it is.
-- Workspaces on remote (SSH) hosts are experimental and work on macOS only. Finline runs git there
-  over `ssh` with your SSH config and keys, and checks for changes every 3 seconds, so a fetch or a
-  new tag shows up on the next refresh rather than right away.
+- Workspaces on remote (SSH) hosts are not supported yet: Orca doesn't tell plugins how to reach
+  a workspace's host, and Finline never guesses one. The panel says so instead of showing a graph.
 - On Windows, repositories inside WSL (whether Orca runs them in its WSL runtime or opens them as
   `\\wsl.localhost\…` folders) run `git` inside their distribution through `wsl.exe`, so that
   distribution needs `git`. Windows can't watch files inside WSL, so Finline checks those
