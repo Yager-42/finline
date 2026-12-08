@@ -18,9 +18,11 @@ import type {
   WorktreeLoad
 } from '../types.ts'
 import { commitMenu, createToolbar, initActions, initBranchSwitcher, refMenu, renderBanner, stashMenu, worktreeMenu } from './actions.ts'
+import { createDiffView } from './diff-view.ts'
 import { el, icon, ICONS, moving, svg } from './dom.ts'
 import { orca } from './frame.ts'
 import { openMenu, tooltip, type MenuEntry } from './overlay.ts'
+import { createScmPanel, renderRemotes } from './scm.ts'
 
 const PAGE = 200
 const ROW_H = 24
@@ -43,6 +45,11 @@ const rowsEl = $<HTMLElement>('rows')
 const moreEl = $<HTMLElement>('more')
 const detailsEl = $<HTMLElement>('details')
 const bannerEl = $<HTMLElement>('banner')
+const remotesEl = $<HTMLElement>('remotes')
+const scmEl = $<HTMLElement>('scm')
+const commitsBarEl = $<HTMLElement>('commits-bar')
+const commitsToggleEl = $<HTMLButtonElement>('commits-toggle')
+const diffViewEl = $<HTMLElement>('diff-view')
 
 let repo: RepoInfo | null = null
 /** Commits loaded so far, in `git log` order; paging counts these. */
@@ -78,10 +85,14 @@ function writePins(pins: Record<string, string>): void {
   }
 }
 
-async function terminalIds(): Promise<string[]> {
+async function pinKeys(): Promise<string[]> {
   try {
     const context = await orca.host.call('workspace.readContext', {})
-    return context ? context.terminals.map((t: { id: string }) => t.id) : []
+    if (!context) return []
+    const keys: string[] = []
+    if (context.workspaceId) keys.push(`ws:${context.workspaceId}`)
+    for (const t of context.terminals) keys.push(t.id)
+    return keys
   } catch {
     return []
   }
@@ -91,13 +102,13 @@ let sessionPick: string | null = null
 
 async function pinnedPath(): Promise<string | null> {
   const pins = readPins()
-  for (const id of await terminalIds()) if (pins[id]) return pins[id]
+  for (const key of await pinKeys()) if (pins[key]) return pins[key]
   return sessionPick
 }
 
 async function pin(path: string): Promise<void> {
   const pins = readPins()
-  for (const id of await terminalIds()) pins[id] = path
+  for (const key of await pinKeys()) pins[key] = path
   writePins(pins)
 }
 
@@ -107,7 +118,7 @@ let pickedRepo = false
 /** Forgets this workspace's pick: the graph follows the focused workspace again, or the picker returns if it is ambiguous. */
 async function unpin(): Promise<void> {
   const pins = readPins()
-  for (const id of await terminalIds()) delete pins[id]
+  for (const key of await pinKeys()) delete pins[key]
   writePins(pins)
   sessionPick = null
   await refresh()
@@ -162,6 +173,10 @@ async function apply(result: GraphLoad, append: boolean): Promise<void> {
     hasMore = false
     detailsCache.clear()
     select(null)
+    diffView.close()
+    scmPanel.clear()
+    renderRemotes(remotesEl, null, null)
+    commitsBarEl.hidden = true
     renderList()
     setStatus(null)
     if (result.reason === 'ambiguous') showPicker(result.message, result.candidates)
@@ -179,14 +194,18 @@ async function apply(result: GraphLoad, append: boolean): Promise<void> {
     status = null // the other repo's: no uncommitted-changes row until this one's status arrives
     detailsCache.clear()
     select(null)
+    diffView.close()
     listEl.scrollTop = 0
   }
   hideMessage()
+  commitsBarEl.hidden = false
   renderHeader()
+  renderRemotes(remotesEl, repo, status)
   renderList()
   if (!append) {
     animateArrivals(shown)
     void loadStatus()
+    void scmPanel.reload()
   }
   // A short page may not fill the list; keep loading until it scrolls.
   queueMicrotask(maybeLoadMore)
@@ -201,9 +220,10 @@ refreshEl.closest('header')?.after(toolbar.node)
 // The repository name in the header is a button: it points the graph at another workspace's repository.
 const switchRepoEl = $<HTMLButtonElement>('switch-repo')
 
-const sameRepoPath = (a: string, b: string) => a.replace(/\\/g, '/').toLowerCase() === b.replace(/\\/g, '/').toLowerCase()
+const sameRepoPath = (a: string, b: string) =>
+  a.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase() === b.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
 
-/** The menu of local workspaces; a pick stays until "Follow the focused workspace". */
+/** The menu of discovered repositories; a pick stays until "Follow the focused workspace". */
 async function openRepoMenu(): Promise<void> {
   let repos: Candidate[]
   try {
@@ -213,36 +233,76 @@ async function openRepoMenu(): Promise<void> {
     return
   }
   const box = switchRepoEl.getBoundingClientRect()
-  const entries: MenuEntry[] = [{ heading: repos.length ? 'Show the repository of' : 'No local workspaces' }]
-  for (const candidate of repos) {
-    const current = repo !== null && sameRepoPath(candidate.path, repo.path)
-    entries.push({
-      label: candidate.name,
-      hint: current ? 'shown' : (candidate.branch ?? undefined),
-      disabled: current,
-      run: async () => {
-        sessionPick = candidate.path
-        await pin(candidate.path)
-        void refresh()
+  const entries: MenuEntry[] = []
+  if (repos.length === 0) {
+    entries.push({ heading: 'No local repositories' })
+  } else {
+    let currentGroup: string | null = null
+    for (const candidate of repos) {
+      const group = candidate.group ?? 'Repositories'
+      if (group !== currentGroup) {
+        if (currentGroup !== null) entries.push('separator')
+        entries.push({ heading: group })
+        currentGroup = group
       }
-    })
+      const current = repo !== null && sameRepoPath(candidate.path, repo.path)
+      entries.push({
+        label: candidate.name,
+        detail: candidate.remoteSlug,
+        hint: candidate.branch ?? undefined,
+        checked: current,
+        disabled: current,
+        run: async () => {
+          sessionPick = candidate.path
+          await pin(candidate.path)
+          void refresh()
+        }
+      })
+    }
   }
   entries.push('separator', {
     label: 'Follow the focused workspace',
     disabled: pickedRepo ? false : 'Already following it',
     run: () => void unpin()
   })
-  openMenu(entries, { x: box.left, y: box.bottom + 4 }, { returnFocus: switchRepoEl })
+  openMenu(
+    entries,
+    { x: box.left, y: box.bottom + 4 },
+    {
+      returnFocus: switchRepoEl,
+      below: true,
+      filter: repos.length > 8 ? 'Filter repositories…' : undefined
+    }
+  )
 }
 
 function setStatus(next: RepoStatus | null): void {
   const before = wipLabel()
   status = next
   toolbar.render(status)
+  renderRemotes(remotesEl, repo, status)
   renderBanner(bannerEl, status)
   if (wipLabel() !== before) renderList()
   if (selected === WORKTREE && rowOf(WORKTREE)) void loadDetails(WORKTREE)
 }
+
+const diffView = createDiffView(diffViewEl, (active) => scmPanel.setActiveDiff(active))
+
+const scmPanel = createScmPanel(scmEl, {
+  repoPath: () => repo?.path ?? null,
+  status: () => status,
+  openDiff: (req) => diffView.open(req),
+  activeDiffKey: () => diffView.activeKey()
+})
+
+let commitsCollapsed = false
+commitsToggleEl.addEventListener('click', () => {
+  commitsCollapsed = !commitsCollapsed
+  commitsToggleEl.setAttribute('aria-expanded', String(!commitsCollapsed))
+  commitsBarEl.classList.toggle('collapsed', commitsCollapsed)
+  listEl.hidden = commitsCollapsed
+  scmEl.classList.toggle('expanded', commitsCollapsed)
+})
 
 // ---- Uncommitted changes: a row above the commits, linked to HEAD ----------------------------
 
@@ -756,7 +816,17 @@ function renderWorktree(changes: WorktreeChanges): void {
   }
   info.append(meta)
   const grid = el('div', 'details-grid')
-  grid.append(info, renderFiles(changes.files, changes.filesTruncated))
+  grid.append(
+    info,
+    renderFiles(changes.files, changes.filesTruncated, undefined, (file) => {
+      if (!repo) return
+      void diffView.open({
+        repoPath: repo.path,
+        target: { kind: 'worktree', path: file.path, untracked: Boolean(file.untracked) },
+        badge: file.untracked ? 'Untracked' : 'vs HEAD'
+      })
+    })
+  )
   morphDetails(() => detailsEl.replaceChildren(detailsControls(), grid))
 }
 
@@ -816,7 +886,24 @@ function renderDetails(d: CommitDetails): void {
 
   const grid = el('div', 'details-grid')
   const mergeBase = !stash && d.parents.length > 1 && d.comparedTo ? d.comparedTo : undefined
-  grid.append(info, renderFiles(d.files, d.filesTruncated, mergeBase))
+  grid.append(
+    info,
+    renderFiles(d.files, d.filesTruncated, mergeBase, (file) => {
+      if (!repo) return
+      const isStashUntracked = Boolean(file.untracked && stash?.untracked)
+      void diffView.open({
+        repoPath: repo.path,
+        target: {
+          kind: 'commit',
+          hash: isStashUntracked ? stash!.untracked! : d.hash,
+          parent: isStashUntracked ? null : d.comparedTo,
+          path: file.path,
+          untracked: isStashUntracked
+        },
+        badge: stash ? `stash@{${stash.index}}` : d.hash.slice(0, 7)
+      })
+    })
+  )
   morphDetails(() => detailsEl.replaceChildren(detailsControls(), grid))
 }
 
@@ -885,7 +972,7 @@ const byName = (a: string, b: string) => a.localeCompare(b, undefined, { sensiti
 const baseName = (path: string) => path.slice(path.lastIndexOf('/') + 1)
 
 /** Folders first, then files, each by name; every folder folds on click. */
-function renderFolderContents(folder: Folder): HTMLElement {
+function renderFolderContents(folder: Folder, onOpenFile?: (file: FileChange) => void): HTMLElement {
   const list = el('ul', 'tree')
   for (const child of [...folder.folders.values()].sort((a, b) => byName(a.name, b.name))) {
     const { label, folder: shown } = compact(child)
@@ -894,7 +981,7 @@ function renderFolderContents(folder: Folder): HTMLElement {
     toggle.type = 'button'
     toggle.setAttribute('aria-expanded', 'true')
     toggle.append(chevron(), treeIcon('folder'), el('span', 'name', label))
-    const contents = renderFolderContents(shown)
+    const contents = renderFolderContents(shown, onOpenFile)
     toggle.addEventListener('click', () => {
       const open = toggle.getAttribute('aria-expanded') !== 'true'
       toggle.setAttribute('aria-expanded', String(open))
@@ -915,15 +1002,15 @@ function renderFolderContents(folder: Folder): HTMLElement {
     list.append(item)
   }
   for (const file of [...folder.files].sort((a, b) => byName(baseName(a.path), baseName(b.path)))) {
-    list.append(renderFile(file))
+    list.append(renderFile(file, onOpenFile))
   }
   return list
 }
 
-function renderFile(file: FileChange): HTMLElement {
-  const item = el('li', `tree-row file s-${file.status}${file.untracked ? ' untracked' : ''}`)
+function renderFile(file: FileChange, onOpenFile?: (file: FileChange) => void): HTMLElement {
+  const item = el('li', `tree-row file s-${file.status}${file.untracked ? ' untracked' : ''}${onOpenFile ? ' clickable' : ''}`)
   const what = file.untracked ? 'Untracked' : STATUS_NAMES[file.status]
-  item.title = `${what}: ${file.from ? `${file.from} → ${file.path}` : file.path}`
+  item.title = `${what}: ${file.from ? `${file.from} → ${file.path}` : file.path}${onOpenFile ? ' (click to view diff)' : ''}`
   item.append(treeIcon('file'), el('span', 'name', baseName(file.path)))
   if (file.from) item.append(el('span', 'from', `← ${file.from}`))
   if (file.added !== null) {
@@ -932,6 +1019,17 @@ function renderFile(file: FileChange): HTMLElement {
     item.append(stat)
   } else {
     item.append(el('span', 'stat', 'binary'))
+  }
+  if (onOpenFile) {
+    item.tabIndex = 0
+    item.setAttribute('role', 'button')
+    item.addEventListener('click', () => onOpenFile(file))
+    item.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault()
+        onOpenFile(file)
+      }
+    })
   }
   return item
 }
@@ -949,7 +1047,12 @@ function treeIcon(kind: 'folder' | 'file'): SVGSVGElement {
 }
 
 /** `mergeBase` labels a merge's list with the first parent it is compared with. */
-function renderFiles(files: FileChange[], truncated: boolean, mergeBase?: string): HTMLElement {
+function renderFiles(
+  files: FileChange[],
+  truncated: boolean,
+  mergeBase?: string,
+  onOpenFile?: (file: FileChange) => void
+): HTMLElement {
   const section = el('div', 'details-files')
   const added = files.reduce((sum, f) => sum + (f.added ?? 0), 0)
   const deleted = files.reduce((sum, f) => sum + (f.deleted ?? 0), 0)
@@ -966,7 +1069,7 @@ function renderFiles(files: FileChange[], truncated: boolean, mergeBase?: string
     section.append(el('p', 'pending', 'No file changes.'))
     return section
   }
-  section.append(renderFolderContents(buildTree(files)))
+  section.append(renderFolderContents(buildTree(files), onOpenFile))
   if (truncated) section.append(el('p', 'pending', `Only the first ${files.length} files are listed.`))
   return section
 }
@@ -1057,9 +1160,13 @@ tooltip(refreshEl, () => ({ label: 'Reload the graph and the status' }))
 initBranchSwitcher(branchEl)
 
 orca.plugin.on('repo.changed', () => void refresh())
-// A file was saved or deleted: only the uncommitted-changes row (and its open details) moves.
+// A file was saved or deleted: refresh status, the Changes file list and any open working-tree diff.
 orca.plugin.on('worktree.changed', (payload: { path: string }) => {
-  if (payload.path === repo?.path) void loadStatus()
+  if (payload.path === repo?.path) {
+    void loadStatus()
+    void scmPanel.reload()
+    void diffView.refreshIfOpen()
+  }
 })
 // Fires when focus moves to another workspace (its first delivery on subscribe is not relied on).
 orca.on('workspace.changed', () => {

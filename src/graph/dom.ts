@@ -33,7 +33,13 @@ export const ICONS = {
   stash: 'M2.5 3.5h11v3h-11zM3.5 6.5v6h9v-6M6.5 9.5h3',
   warning: 'M8 2.5l6 11H2zM8 7v3M8 12h.01',
   check: 'M3.5 8.5l3 3 6-7',
-  switch: 'M3 5.5h9.5M10 3l2.5 2.5L10 8M13 10.5H3.5M6 8l-2.5 2.5L6 13'
+  switch: 'M3 5.5h9.5M10 3l2.5 2.5L10 8M13 10.5H3.5M6 8l-2.5 2.5L6 13',
+  plus: 'M8 3.5v9M3.5 8h9',
+  minus: 'M3.5 8h9',
+  undo: 'M4.5 6.5H10a3 3 0 1 1 0 6H7M6.5 4L4 6.5 6.5 9',
+  remote: 'M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11zM2.5 8h11M8 2.5c1.8 1.5 1.8 9.5 0 11M8 2.5c-1.8 1.5-1.8 9.5 0 11',
+  chevron: 'M6 4l4 4-4 4',
+  back: 'M9.5 3.5L5 8l4.5 4.5'
 }
 
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')

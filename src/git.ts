@@ -2,10 +2,26 @@
 // Windows drive letters pass through untouched. `gitCommand` decides where git runs: here, or in a
 // WSL distribution through `wsl.exe` (see `./wsl`).
 import { execFile } from 'node:child_process'
-import { access, readFile, stat } from 'node:fs/promises'
+import { access, open, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { uncPath, WSL_EXE, withWslEnv, wslGitArgs, wslTarget } from './wsl.ts'
-import type { Commit, CommitDetails, FileChange, FileStatus, Operation, Ref, RefList, RepoStatus, Stash, WorktreeChanges } from './types'
+import type {
+  Commit,
+  CommitDetails,
+  DiffTarget,
+  FileChange,
+  FileDiff,
+  FileStatus,
+  Operation,
+  Ref,
+  RefList,
+  RemoteInfo,
+  RepoStatus,
+  ScmChanges,
+  ScmFile,
+  Stash,
+  WorktreeChanges
+} from './types'
 
 const FIELD = '\x1f'
 const RECORD = '\x1e'
@@ -130,7 +146,7 @@ export function parseStatus(
 
 export async function readStatus(cwd: string, signal?: AbortSignal): Promise<RepoStatus> {
   const [out, remotes, { gitDir }] = await Promise.all([
-    git(cwd, ['status', '--porcelain=v2', '--branch', '-z', '--untracked-files=normal'], signal),
+    git(cwd, ['status', '--porcelain=v2', '--branch', '-z', '--untracked-files=all'], signal),
     remoteNames(cwd),
     gitDirs(cwd)
   ])
@@ -161,6 +177,216 @@ export async function gitVersion(cwd = '.'): Promise<string> {
 
 export async function remoteNames(cwd: string): Promise<string[]> {
   return (await git(cwd, ['remote'])).split(/\r?\n/).filter(Boolean)
+}
+
+/** Strips any embedded `user:pass@` from HTTP(S) remote URLs before displaying them. */
+export function redactRemoteUrl(url: string): string {
+  return url.replace(/^(https?:\/\/)[^/@\s]+@/i, '$1')
+}
+
+/** Short display label for a remote URL, e.g. `Yager-42/Lithe-core-rust` or `gitlab.com/org/repo`. */
+export function formatRemoteSlug(rawUrl: string): string {
+  const url = redactRemoteUrl(rawUrl.trim())
+  if (!url) return ''
+  const stripGit = (p: string) => p.replace(/^\/+/, '').replace(/\/+$/, '').replace(/\.git$/i, '')
+
+  // SCP-like SSH syntax: git@github.com:owner/repo.git
+  const scp = /^(?:[^@/\s]+@)?([^:/\s]+):(.+)$/.exec(url)
+  if (scp && !/^[a-zA-Z]:[\\/]/.test(url) && !url.includes('://')) {
+    const host = scp[1].toLowerCase()
+    const path = stripGit(scp[2])
+    return host === 'github.com' ? path : `${host}/${path}`
+  }
+
+  try {
+    const parsed = new URL(url)
+    const host = parsed.hostname.toLowerCase()
+    const path = stripGit(parsed.pathname)
+    if (!path) return host || url
+    return host === 'github.com' ? path : `${host}/${path}`
+  } catch {
+    return url.replace(/\.git$/i, '')
+  }
+}
+
+/** Parses `git remote -v` output into ordered remote descriptors (`origin`, `upstream`, then A–Z). */
+export function parseRemotes(out: string): RemoteInfo[] {
+  const map = new Map<string, { fetchUrl: string; pushUrl: string }>()
+  for (const line of out.split(/\r?\n/)) {
+    const match = /^(\S+)\t(.+)\s+\((fetch|push)\)$/.exec(line.trim())
+    if (!match) continue
+    const [, name, rawUrl, kind] = match
+    const url = redactRemoteUrl(rawUrl.trim())
+    const entry = map.get(name) ?? { fetchUrl: '', pushUrl: '' }
+    if (kind === 'fetch' && !entry.fetchUrl) entry.fetchUrl = url
+    if (kind === 'push' && !entry.pushUrl) entry.pushUrl = url
+    map.set(name, entry)
+  }
+  const rank = (name: string) => (name === 'origin' ? 0 : name === 'upstream' ? 1 : 2)
+  return [...map.entries()]
+    .sort(([a], [b]) => rank(a) - rank(b) || a.localeCompare(b))
+    .map(([name, urls]) => {
+      const fetchUrl = urls.fetchUrl || urls.pushUrl
+      const pushUrl = urls.pushUrl || urls.fetchUrl
+      return { name, fetchUrl, pushUrl, slug: formatRemoteSlug(fetchUrl) }
+    })
+}
+
+export async function readRemotes(cwd: string): Promise<RemoteInfo[]> {
+  try {
+    return parseRemotes(await git(cwd, ['remote', '-v']))
+  } catch {
+    return []
+  }
+}
+
+function afterSpaces(token: string, count: number): string {
+  let idx = -1
+  for (let n = 0; n < count; n++) {
+    idx = token.indexOf(' ', idx + 1)
+    if (idx === -1) return ''
+  }
+  return token.slice(idx + 1)
+}
+
+function toFileStatus(letter: string): FileStatus {
+  return (STATUSES.has(letter) ? letter : 'X') as FileStatus
+}
+
+/**
+ * Parses `git status --porcelain=v2 -z --untracked-files=all` into separated staged,
+ * unstaged (tracked + untracked) and conflicted file lists for the Source Control panel.
+ */
+export function parseScmChanges(out: string, maxFiles = 2000): ScmChanges {
+  const staged: ScmFile[] = []
+  const unstaged: ScmFile[] = []
+  const conflicts: ScmFile[] = []
+  let total = 0
+  let truncated = false
+  const push = (list: ScmFile[], file: ScmFile) => {
+    total++
+    if (total <= maxFiles) list.push(file)
+    else truncated = true
+  }
+
+  const tokens = out.split('\0')
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i]
+    if (!token || token.startsWith('#')) continue
+    if (token.startsWith('1 ')) {
+      const x = token[2]
+      const y = token[3]
+      const path = afterSpaces(token, 8)
+      if (!path) continue
+      if (x !== '.') push(staged, { status: toFileStatus(x), path })
+      if (y !== '.') push(unstaged, { status: toFileStatus(y), path })
+    } else if (token.startsWith('2 ')) {
+      const x = token[2]
+      const y = token[3]
+      const path = afterSpaces(token, 9)
+      const from = tokens[++i] ?? ''
+      if (!path) continue
+      if (x !== '.') push(staged, { status: toFileStatus(x), path, ...(from ? { from } : {}) })
+      if (y !== '.') push(unstaged, { status: toFileStatus(y), path })
+    } else if (token.startsWith('u ')) {
+      const path = afterSpaces(token, 10)
+      if (path) push(conflicts, { status: 'U', path })
+    } else if (token.startsWith('? ')) {
+      const path = token.slice(2)
+      if (path) push(unstaged, { status: 'A', path, untracked: true })
+    }
+  }
+
+  const sortFiles = (list: ScmFile[]) => list.sort((a, b) => a.path.localeCompare(b.path, undefined, { sensitivity: 'base' }))
+  return {
+    staged: sortFiles(staged),
+    unstaged: sortFiles(unstaged),
+    conflicts: sortFiles(conflicts),
+    truncated
+  }
+}
+
+export async function readScmChanges(cwd: string, maxFiles: number, signal?: AbortSignal): Promise<ScmChanges> {
+  const out = await git(cwd, ['status', '--porcelain=v2', '-z', '--untracked-files=all'], signal)
+  return parseScmChanges(out, maxFiles)
+}
+
+const MAX_DIFF_BYTES = 256 * 1024
+const MAX_DIFF_LINES = 3000
+
+function trimPatch(raw: string): { patch: string; binary: boolean; truncated: boolean } {
+  if (/^Binary files .* differ$/m.test(raw) || /^GIT binary patch$/m.test(raw)) {
+    return { patch: '', binary: true, truncated: false }
+  }
+  let truncated = false
+  let text = raw
+  if (Buffer.byteLength(text, 'utf8') > MAX_DIFF_BYTES) {
+    text = text.slice(0, MAX_DIFF_BYTES)
+    truncated = true
+  }
+  const lines = text.split(/\r?\n/)
+  if (lines.length > MAX_DIFF_LINES) {
+    text = lines.slice(0, MAX_DIFF_LINES).join('\n')
+    truncated = true
+  }
+  return { patch: text, binary: false, truncated }
+}
+
+/** Reads an untracked file from disk and formats it as a synthetic unified diff. */
+async function readUntrackedDiff(cwd: string, relPath: string, signal?: AbortSignal): Promise<FileDiff> {
+  const top = (await git(cwd, ['rev-parse', '--show-toplevel'], signal)).trim()
+  const root = await fsPath(cwd, top)
+  const fullPath = join(root, relPath)
+  const info = await stat(fullPath)
+  const toRead = Math.min(info.size, MAX_DIFF_BYTES)
+  const buf = Buffer.alloc(toRead)
+  const handle = await open(fullPath, 'r')
+  try {
+    if (toRead > 0) await handle.read(buf, 0, toRead, 0)
+  } finally {
+    await handle.close()
+  }
+  if (buf.includes(0)) return { path: relPath, patch: '', binary: true, truncated: false }
+  if (toRead === 0) return { path: relPath, patch: '', binary: false, truncated: false }
+
+  const rawText = buf.toString('utf8')
+  const lines = rawText.split(/\r?\n/)
+  if (lines.length > 0 && lines[lines.length - 1] === '') lines.pop()
+  let truncated = info.size > MAX_DIFF_BYTES
+  const shown = lines.length > MAX_DIFF_LINES ? (truncated = true, lines.slice(0, MAX_DIFF_LINES)) : lines
+  const header = [
+    `diff --git a/${relPath} b/${relPath}`,
+    'new file mode 100644',
+    '--- /dev/null',
+    `+++ b/${relPath}`,
+    `@@ -0,0 +1,${shown.length} @@`
+  ]
+  const body = shown.map((line) => `+${line}`)
+  return { path: relPath, patch: header.concat(body).join('\n'), binary: false, truncated }
+}
+
+/** Reads a unified diff for a staged, unstaged, untracked, working-tree or committed file. */
+export async function readFileDiff(cwd: string, target: DiffTarget, signal?: AbortSignal): Promise<FileDiff> {
+  if ((target.kind === 'unstaged' || target.kind === 'worktree') && target.untracked) {
+    return readUntrackedDiff(cwd, target.path, signal)
+  }
+  let args: string[]
+  if (target.kind === 'staged') {
+    args = ['diff', '--cached', '--unified=3', '--no-ext-diff', '--', target.path]
+  } else if (target.kind === 'unstaged') {
+    args = ['diff', '--unified=3', '--no-ext-diff', '--', target.path]
+  } else if (target.kind === 'worktree') {
+    args = ['diff', 'HEAD', '--unified=3', '--no-ext-diff', '--', target.path]
+  } else if (target.untracked) {
+    args = ['show', '--unified=3', '--no-ext-diff', '--format=', target.hash, '--', target.path]
+  } else if (target.parent) {
+    args = ['diff', '--unified=3', '--no-ext-diff', target.parent, target.hash, '--', target.path]
+  } else {
+    args = ['diff-tree', '-p', '--root', '--unified=3', '--no-ext-diff', '--no-commit-id', target.hash, '--', target.path]
+  }
+  const raw = await git(cwd, args, signal)
+  const { patch, binary, truncated } = trimPatch(raw)
+  return { path: target.path, patch, binary, truncated }
 }
 
 const STASH_FORMAT = ['%H', '%P', '%ct', '%gs'].join('%x1f') + '%x1e'

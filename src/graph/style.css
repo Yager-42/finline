@@ -1468,3 +1468,817 @@ button.tree-row:hover .name {
 .row.menu-target {
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--orca-primary, #3b82f6) 60%, transparent);
 }
+
+
+/* ---- Repository menu detail (remote slug) ---------------------------------------------------- */
+
+.menu-stack {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  gap: 1px;
+}
+
+.menu-detail {
+  font-size: 10.5px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---- Remotes inline metadata strip ----------------------------------------------------------- */
+
+.remotes {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  padding: 5px 8px;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
+  background: var(--bg);
+}
+
+.remote-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  min-width: 0;
+  height: 21px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  cursor: pointer;
+  transition: background-color 120ms ease-out, color 120ms ease-out;
+}
+
+.remote-item:hover {
+  background: var(--hover);
+  color: var(--fg);
+}
+
+.remote-item.tracking {
+  color: var(--fg);
+  background: color-mix(in srgb, var(--lane-0) 9%, transparent);
+}
+
+.remote-item.tracking:hover {
+  background: color-mix(in srgb, var(--lane-0) 15%, transparent);
+}
+
+.remote-dot {
+  flex: none;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--muted) 45%, transparent);
+}
+
+.remote-dot.active {
+  width: 6px;
+  height: 6px;
+  background: var(--lane-0);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--lane-0) 20%, transparent);
+}
+
+.remote-icon {
+  flex: none;
+  width: 11px;
+  height: 11px;
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.remote-name {
+  flex: none;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.remote-item.tracking .remote-name {
+  color: var(--lane-0);
+  font-weight: 600;
+}
+
+.remote-slug {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: ui-monospace, 'Cascadia Code', Consolas, monospace;
+  font-size: 11px;
+  letter-spacing: -0.01em;
+}
+
+.remote-empty {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 4px;
+  height: 20px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+/* ---- Clean collapsible section headers (Changes / Commits) ----------------------------------- */
+
+.section-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 8px 0 5px;
+  background: var(--bg);
+}
+
+.commits-bar {
+  border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+}
+
+.section-toggle {
+  flex: 1;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 5px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+  transition: background-color 110ms ease-out;
+}
+
+.section-toggle:hover {
+  background: var(--hover);
+}
+
+.section-chevron {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transform: rotate(90deg);
+  transition: transform 150ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.section-toggle[aria-expanded='false'] .section-chevron {
+  transform: rotate(0deg);
+}
+
+.section-title {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.section-count {
+  min-width: 17px;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--lane-0) 14%, transparent);
+  color: var(--lane-0);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 16px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.section-clean-tag {
+  font-size: 11px;
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.section-actions {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.section-pill {
+  height: 20px;
+  padding: 0 7px;
+  border: 1px solid var(--surface-line);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  cursor: pointer;
+  transition: background-color 110ms ease-out, color 110ms ease-out, border-color 110ms ease-out;
+}
+
+.section-pill:hover {
+  background: var(--hover);
+  color: var(--fg);
+  border-color: color-mix(in srgb, var(--fg) 18%, transparent);
+}
+
+.scm-head-btn {
+  width: 22px;
+  height: 22px;
+  color: var(--muted);
+}
+
+.scm-head-btn:hover:not(:disabled) {
+  color: var(--fg);
+}
+
+.scm-head-btn svg {
+  width: 13px;
+  height: 13px;
+}
+
+/* ---- VS Code-style Source Control section ---------------------------------------------------- */
+
+.scm {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--bg);
+}
+
+.scm.expanded {
+  flex: 1 1 auto;
+}
+
+.scm-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding-bottom: 4px;
+}
+
+.scm.expanded .scm-body {
+  flex: 1 1 auto;
+}
+
+.scm-commit {
+  flex: none;
+  padding: 2px 8px 6px;
+}
+
+.scm-composer {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--surface-line);
+  border-radius: 8px;
+  background: var(--surface-1);
+  transition: border-color 130ms ease-out, box-shadow 130ms ease-out, background-color 130ms ease-out;
+}
+
+.scm-composer:focus-within {
+  border-color: color-mix(in srgb, var(--lane-0) 65%, var(--border));
+  background: var(--bg);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--lane-0) 14%, transparent);
+}
+
+.scm-input {
+  width: 100%;
+  min-height: 32px;
+  max-height: 116px;
+  padding: 7px 9px 4px;
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  line-height: 1.4;
+  resize: none;
+  outline: none;
+}
+
+.scm-input::placeholder {
+  color: var(--muted);
+}
+
+.scm-composer-foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 6px 6px 7px;
+}
+
+.scm-amend-pill {
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 110ms ease-out, color 110ms ease-out, border-color 110ms ease-out;
+}
+
+.scm-amend-pill:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--fg);
+}
+
+.scm-amend-pill.on {
+  background: color-mix(in srgb, var(--lane-0) 13%, transparent);
+  border-color: color-mix(in srgb, var(--lane-0) 35%, transparent);
+  color: var(--lane-0);
+}
+
+.scm-amend-pill:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.scm-shortcut {
+  margin-left: auto;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 10px;
+  color: color-mix(in srgb, var(--muted) 75%, transparent);
+  user-select: none;
+}
+
+.scm-commit-btn {
+  flex: none;
+  height: 24px;
+  padding: 0 11px;
+  border: 1px solid var(--surface-line);
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--fg);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 120ms ease-out, border-color 120ms ease-out, color 120ms ease-out, transform 80ms ease-out;
+}
+
+.scm-commit-btn:hover:not(:disabled) {
+  background: var(--surface-line);
+}
+
+.scm-commit-btn.ready:not(:disabled) {
+  border-color: transparent;
+  background: var(--lane-0);
+  color: #fff;
+}
+
+.scm-commit-btn.ready:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--lane-0) 88%, #000);
+}
+
+.scm-commit-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.scm-commit-btn:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+
+.scm-files {
+  overflow-y: auto;
+  max-height: 224px;
+  padding: 2px 0 4px;
+}
+
+.scm.expanded .scm-files {
+  flex: 1 1 auto;
+  max-height: none;
+}
+
+.scm-clean {
+  padding: 4px 12px 6px;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.scm-clean.error {
+  color: var(--orca-destructive, #ef4444);
+}
+
+.scm-group {
+  margin-bottom: 4px;
+}
+
+.scm-group:last-child {
+  margin-bottom: 0;
+}
+
+.scm-group-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px 0 11px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.scm-group.conflict .scm-group-title {
+  color: var(--orca-destructive, #ef4444);
+}
+
+.scm-group-title {
+  font-weight: 500;
+}
+
+.scm-group-count {
+  font-size: 10.5px;
+  color: color-mix(in srgb, var(--muted) 80%, transparent);
+  font-variant-numeric: tabular-nums;
+}
+
+.scm-group-actions {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.scm-file {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 25px;
+  margin: 1px 6px;
+  padding: 0 6px;
+  border-radius: 6px;
+  transition: background-color 100ms ease-out;
+}
+
+.scm-file:hover {
+  background: var(--hover);
+}
+
+.scm-file.active {
+  background: var(--selected);
+}
+
+.scm-file-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+  overflow: hidden;
+}
+
+.scm-file-name {
+  flex: none;
+  max-width: 66%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+.scm-file-dir,
+.scm-file-from {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: color-mix(in srgb, var(--muted) 85%, transparent);
+}
+
+.scm-file-actions {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  opacity: 0;
+  transition: opacity 100ms ease-out;
+}
+
+.scm-file:hover .scm-file-actions,
+.scm-file:focus-within .scm-file-actions,
+.scm-file.active .scm-file-actions {
+  opacity: 1;
+}
+
+.scm-file-btn {
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  color: var(--muted);
+}
+
+.scm-file-btn:hover {
+  color: var(--fg);
+}
+
+.scm-file-btn svg {
+  width: 13px;
+  height: 13px;
+}
+
+.scm-file-btn.discard:hover svg {
+  stroke: var(--orca-destructive, #ef4444);
+}
+
+.scm-status {
+  flex: none;
+  width: 15px;
+  text-align: center;
+  font-family: ui-monospace, 'Cascadia Code', Consolas, monospace;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.scm-status.s-A,
+.scm-status.untracked {
+  color: var(--lane-2);
+}
+
+.scm-status.s-M,
+.scm-status.s-R,
+.scm-status.s-C,
+.scm-status.s-T {
+  color: var(--lane-1);
+}
+
+.scm-status.s-D,
+.scm-status.s-U {
+  color: var(--orca-destructive, #ef4444);
+}
+
+.tree-row.file.clickable {
+  cursor: pointer;
+  border-radius: 5px;
+}
+
+.tree-row.file.clickable:hover {
+  background: var(--hover);
+}
+
+/* ---- Slide-over Unified Diff Viewer ---------------------------------------------------------- */
+
+@keyframes diff-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.diff-view {
+  position: fixed;
+  top: 41px;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 15;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  animation: diff-in 140ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.diff-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px 6px 6px;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
+  background: var(--bg);
+}
+
+.diff-back {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  color: var(--muted);
+}
+
+.diff-back:hover {
+  color: var(--fg);
+}
+
+.diff-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.diff-name-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.diff-name {
+  font-weight: 600;
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.diff-badge {
+  flex: none;
+  padding: 0 6px;
+  height: 16px;
+  line-height: 16px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 500;
+}
+
+.diff-stat {
+  flex: none;
+  font-family: ui-monospace, 'Cascadia Code', Consolas, monospace;
+  font-size: 11px;
+}
+
+.diff-dir {
+  font-size: 10.5px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.diff-actions {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.diff-act {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 23px;
+  padding: 0 8px;
+  border: 1px solid var(--surface-line);
+  border-radius: 6px;
+  background: var(--surface-1);
+  color: var(--fg);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 110ms ease-out, border-color 110ms ease-out, color 110ms ease-out;
+}
+
+.diff-act:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+
+.diff-act.stage:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--lane-2) 45%, transparent);
+  color: var(--lane-2);
+}
+
+.diff-act.discard:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--orca-destructive, #ef4444) 45%, transparent);
+  color: var(--orca-destructive, #ef4444);
+}
+
+.diff-act:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.diff-act svg {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.diff-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  background: var(--bg);
+}
+
+.diff-note {
+  margin: 20px 14px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.diff-note.error {
+  color: var(--orca-destructive, #ef4444);
+}
+
+.diff-truncated {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--surface-line);
+  background: color-mix(in srgb, var(--lane-1) 10%, var(--bg));
+  color: var(--fg);
+  font-size: 11px;
+}
+
+.diff-table {
+  display: table;
+  min-width: 100%;
+  font-family: ui-monospace, 'Cascadia Code', Consolas, monospace;
+  font-size: 11.5px;
+  line-height: 1.5;
+  padding-bottom: 12px;
+}
+
+.diff-hunk {
+  padding: 4px 10px;
+  margin-top: 4px;
+  background: color-mix(in srgb, var(--lane-0) 7%, var(--surface-1));
+  color: var(--muted);
+  font-size: 11px;
+  white-space: pre;
+}
+
+.diff-hunk:first-child {
+  margin-top: 0;
+}
+
+.diff-line {
+  display: flex;
+  min-width: 100%;
+  border-left: 2px solid transparent;
+}
+
+.diff-line.add {
+  background: color-mix(in srgb, var(--lane-2) 11%, transparent);
+  border-left-color: color-mix(in srgb, var(--lane-2) 70%, transparent);
+}
+
+.diff-line.del {
+  background: color-mix(in srgb, var(--orca-destructive, #ef4444) 11%, transparent);
+  border-left-color: color-mix(in srgb, var(--orca-destructive, #ef4444) 70%, transparent);
+}
+
+.diff-line.meta {
+  color: var(--muted);
+  font-style: italic;
+}
+
+.diff-ln {
+  flex: none;
+  width: 34px;
+  padding: 0 5px;
+  text-align: right;
+  font-size: 10.5px;
+  color: color-mix(in srgb, var(--muted) 62%, transparent);
+  user-select: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.diff-sign {
+  flex: none;
+  width: 15px;
+  text-align: center;
+  user-select: none;
+  color: color-mix(in srgb, var(--muted) 65%, transparent);
+}
+
+.diff-line.add .diff-sign {
+  color: var(--lane-2);
+  font-weight: 700;
+}
+
+.diff-line.del .diff-sign {
+  color: var(--orca-destructive, #ef4444);
+  font-weight: 700;
+}
+
+.diff-code {
+  flex: 1;
+  padding: 0 12px 0 2px;
+  white-space: pre;
+}

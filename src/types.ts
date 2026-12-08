@@ -71,6 +71,50 @@ export interface CommitDetails {
   filesTruncated: boolean
 }
 
+export interface RemoteInfo {
+  name: string
+  /** Fetch URL (with any embedded credentials redacted). */
+  fetchUrl: string
+  /** Push URL (with any embedded credentials redacted). */
+  pushUrl: string
+  /** Short readable repository identifier, e.g. `Yager-42/Lithe-core-rust`. */
+  slug: string
+}
+
+/** One file in the working tree or index, for the VS Code-style Changes panel. */
+export interface ScmFile {
+  status: FileStatus
+  path: string
+  from?: string
+  untracked?: boolean
+}
+
+/** Separated staged, unstaged (including untracked) and conflicted files of the working tree. */
+export interface ScmChanges {
+  staged: ScmFile[]
+  unstaged: ScmFile[]
+  conflicts: ScmFile[]
+  truncated: boolean
+}
+
+export type ScmLoad = { ok: true; changes: ScmChanges } | { ok: false; message: string }
+
+/** Which diff the viewer is asking the worker to read. */
+export type DiffTarget =
+  | { kind: 'staged'; path: string }
+  | { kind: 'unstaged'; path: string; untracked?: boolean }
+  | { kind: 'worktree'; path: string; untracked?: boolean }
+  | { kind: 'commit'; hash: string; parent: string | null; path: string; untracked?: boolean }
+
+export interface FileDiff {
+  path: string
+  patch: string
+  binary: boolean
+  truncated: boolean
+}
+
+export type DiffLoad = { ok: true; diff: FileDiff } | { ok: false; message: string }
+
 /** Everything not committed yet: index and working tree against HEAD, plus untracked files. */
 export interface WorktreeChanges {
   /** The commit the changes are compared against. */
@@ -163,6 +207,13 @@ export type GitAction =
   | { kind: 'abort'; operation: Operation }
   // Reset
   | { kind: 'reset'; to: string; mode: 'soft' | 'mixed' | 'hard' }
+  // Working tree staging, discarding and committing
+  | { kind: 'stage'; paths: string[] }
+  | { kind: 'stageAll' }
+  | { kind: 'unstage'; paths: string[]; unborn?: boolean }
+  | { kind: 'unstageAll'; unborn?: boolean }
+  | { kind: 'discard'; paths: string[]; untracked: boolean }
+  | { kind: 'commit'; message: string; amend: boolean }
 
 export type ActionResult =
   | { ok: true; output: string }
@@ -177,6 +228,10 @@ export interface Candidate {
   path: string
   name: string
   branch: string | null
+  /** Optional section heading in the repository switcher (e.g., workspace name for nested repos). */
+  group?: string
+  /** Primary remote repository slug (e.g. `Yager-42/Lithe-core-rust`), when configured. */
+  remoteSlug?: string
 }
 
 export interface RepoInfo {
@@ -184,6 +239,8 @@ export interface RepoInfo {
   name: string
   branch: string | null
   gitVersion: string
+  /** Configured remotes with their URLs and short `owner/repo` labels. */
+  remotes: RemoteInfo[]
 }
 
 export type GraphLoad =

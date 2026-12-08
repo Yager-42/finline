@@ -5,7 +5,17 @@ import { el, icon, ICONS, moving } from './dom.ts'
 // ---- Context menu ----------------------------------------------------------------------------
 
 export type MenuEntry =
-  | { label: string; hint?: string; danger?: boolean; disabled?: boolean | string; /** Marked as the current choice. */ checked?: boolean; run: () => void }
+  | {
+      label: string
+      /** Optional second line under the label (e.g. a remote repository slug). */
+      detail?: string
+      hint?: string
+      danger?: boolean
+      disabled?: boolean | string
+      /** Marked as the current choice. */
+      checked?: boolean
+      run: () => void
+    }
   | { heading: string }
   | 'separator'
 
@@ -70,10 +80,19 @@ export function openMenu(entries: MenuEntry[], at: { x: number; y: number }, { r
     item.type = 'button'
     item.setAttribute('role', entry.checked === undefined ? 'menuitem' : 'menuitemradio')
     if (entry.checked !== undefined) item.setAttribute('aria-checked', String(entry.checked))
-    item.append(el('span', 'menu-label', entry.label))
+    if (entry.detail) {
+      const stack = el('span', 'menu-stack')
+      stack.append(el('span', 'menu-label', entry.label), el('span', 'menu-detail', entry.detail))
+      item.append(stack)
+    } else {
+      item.append(el('span', 'menu-label', entry.label))
+    }
     if (entry.hint) item.append(el('span', 'menu-hint', entry.hint))
     if (entry.checked) item.append(icon(ICONS.check, 'menu-check'))
-    sections[sections.length - 1].items.push({ node: item, label: entry.label.toLowerCase() })
+    sections[sections.length - 1].items.push({
+      node: item,
+      label: `${entry.label} ${entry.detail ?? ''}`.toLowerCase()
+    })
     if (entry.disabled) {
       item.disabled = true
       if (typeof entry.disabled === 'string') item.title = entry.disabled

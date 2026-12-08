@@ -26,14 +26,23 @@
         </svg>
       </button>
     </header>
+    <section class="remotes" id="remotes" aria-label="Remotes" hidden></section>
     <section class="banner" id="banner" role="status" hidden></section>
     <section class="message" id="message" hidden></section>
+    <section class="scm" id="scm" aria-label="Source control changes" hidden></section>
+    <div class="section-bar commits-bar" id="commits-bar" hidden>
+      <button class="section-toggle" id="commits-toggle" type="button" aria-expanded="true">
+        <svg class="section-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4l4 4-4 4" /></svg>
+        <span class="section-title">Commits</span>
+      </button>
+    </div>
     <main class="list" id="list" tabindex="0" aria-label="Commits">
       <svg class="graph" id="graph" aria-hidden="true"></svg>
       <div class="rows" id="rows" role="listbox" aria-label="Commits"></div>
       <div class="more" id="more" hidden>Loading more…</div>
     </main>
     <section class="details" id="details" aria-label="Commit details" aria-live="polite" hidden></section>
+    <section class="diff-view" id="diff-view" aria-label="File diff" hidden></section>
     <script type="module" src="main.ts"></script>
   </body>
 </html>

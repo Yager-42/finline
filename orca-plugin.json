@@ -2,15 +2,15 @@
   "manifestVersion": 2,
   "id": "finline",
   "name": "Finline",
-  "version": "0.5.1",
-  "description": "Git graph for the active worktree: branches, tags and remotes in colored lanes, commit details, and git actions from a right-click.",
+  "version": "0.6.0",
+  "description": "Git graph and Source Control panel for Orca: auto-discovers nested workspace repositories, shows remotes, supports staging/committing and inline diffs.",
   "author": {
-    "name": "Denni Bevilacqua",
-    "url": "https://github.com/dennib"
+    "name": "Yager-42 (forked from Denni Bevilacqua)",
+    "url": "https://github.com/Yager-42"
   },
   "license": "MIT",
   "icon": "assets/icon.png",
-  "repository": "https://github.com/dennib/finline",
+  "repository": "https://github.com/Yager-42/finline",
   "engines": {
     "orca": ">=1.4.248"
   },

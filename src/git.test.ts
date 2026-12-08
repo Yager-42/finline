@@ -3,7 +3,25 @@ import { test } from 'node:test'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { git, parseDiffTree, parseRefList, parseStatus, readCommits, readRefList, readStashes, readUntrackedOfStash, readWorktreeChanges, stashAt } from './git.ts'
+import {
+  formatRemoteSlug,
+  git,
+  parseDiffTree,
+  parseRefList,
+  parseRemotes,
+  parseScmChanges,
+  parseStatus,
+  readCommits,
+  readFileDiff,
+  readRefList,
+  readRemotes,
+  readScmChanges,
+  readStashes,
+  readUntrackedOfStash,
+  readWorktreeChanges,
+  redactRemoteUrl,
+  stashAt
+} from './git.ts'
 
 const Z = '0000000000000000000000000000000000000000'
 const raw = (status: string) => `:100644 100644 ${Z} ${Z} ${status}`
@@ -171,6 +189,131 @@ test('readRefList reads local branches with their worktree, and tags', async () 
 
     await run('switch', '-q', '--detach', 'refs/tags/v1.0') // what checkoutTag runs
     assert.equal((await run('rev-parse', '--abbrev-ref', 'HEAD')).trim(), 'HEAD')
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('parseRemotes extracts origin/upstream slugs and redacts credentials', () => {
+  assert.equal(redactRemoteUrl('https://user:secret@github.com/Yager-42/Lithe-core-rust.git'), 'https://github.com/Yager-42/Lithe-core-rust.git')
+  assert.equal(formatRemoteSlug('https://github.com/Yager-42/Lithe-core-rust.git'), 'Yager-42/Lithe-core-rust')
+  assert.equal(formatRemoteSlug('git@github.com:Lithe-IDEA/Lithe-core-rust.git'), 'Lithe-IDEA/Lithe-core-rust')
+  assert.equal(formatRemoteSlug('ssh://git@gitlab.com/team/sub/repo.git'), 'gitlab.com/team/sub/repo')
+
+  const out = [
+    'upstream\thttps://github.com/Lithe-IDEA/Lithe-core-rust.git (fetch)',
+    'upstream\thttps://github.com/Lithe-IDEA/Lithe-core-rust.git (push)',
+    'fork\tgit@github.com:someone/fork.git (fetch)',
+    'fork\tgit@github.com:someone/fork.git (push)',
+    'origin\thttps://token@github.com/Yager-42/Lithe-core-rust.git (fetch)',
+    'origin\thttps://token@github.com/Yager-42/Lithe-core-rust.git (push)'
+  ].join('\n')
+  assert.deepEqual(parseRemotes(out), [
+    {
+      name: 'origin',
+      fetchUrl: 'https://github.com/Yager-42/Lithe-core-rust.git',
+      pushUrl: 'https://github.com/Yager-42/Lithe-core-rust.git',
+      slug: 'Yager-42/Lithe-core-rust'
+    },
+    {
+      name: 'upstream',
+      fetchUrl: 'https://github.com/Lithe-IDEA/Lithe-core-rust.git',
+      pushUrl: 'https://github.com/Lithe-IDEA/Lithe-core-rust.git',
+      slug: 'Lithe-IDEA/Lithe-core-rust'
+    },
+    {
+      name: 'fork',
+      fetchUrl: 'git@github.com:someone/fork.git',
+      pushUrl: 'git@github.com:someone/fork.git',
+      slug: 'someone/fork'
+    }
+  ])
+})
+
+test('parseScmChanges separates staged, unstaged, untracked and conflicted files', () => {
+  const out = [
+    '# branch.head main',
+    '1 MM N... 100644 100644 100644 111 222 src/both changed.ts',
+    '1 A. N... 000000 100644 100644 000 333 src/added.ts',
+    '2 R. N... 100644 100644 100644 111 222 R100 src/new name.ts',
+    'src/old name.ts',
+    'u UU N... 100644 100644 100644 100644 111 222 333 src/conflict.ts',
+    '? notes/new file.txt',
+    ''
+  ].join('\0')
+  assert.deepEqual(parseScmChanges(out), {
+    staged: [
+      { status: 'A', path: 'src/added.ts' },
+      { status: 'M', path: 'src/both changed.ts' },
+      { status: 'R', path: 'src/new name.ts', from: 'src/old name.ts' }
+    ],
+    unstaged: [
+      { status: 'A', path: 'notes/new file.txt', untracked: true },
+      { status: 'M', path: 'src/both changed.ts' }
+    ],
+    conflicts: [{ status: 'U', path: 'src/conflict.ts' }],
+    truncated: false
+  })
+})
+
+test('readScmChanges, readRemotes and readFileDiff work on a real repository', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'finline-scm-'))
+  try {
+    const run = (...args: string[]) => git(dir, args)
+    await run('init', '-q', '-b', 'main')
+    await run('config', 'user.email', 'test@example.com')
+    await run('config', 'user.name', 'Test')
+    await run('remote', 'add', 'origin', 'https://github.com/Yager-42/demo.git')
+    await run('remote', 'add', 'upstream', 'https://github.com/official/demo.git')
+    await writeFile(join(dir, 'tracked.txt'), 'line 1\nline 2\n')
+    await run('add', '.')
+    await run('commit', '-q', '-m', 'init')
+    const head = (await run('rev-parse', 'HEAD')).trim()
+
+    // Stage one edit, leave another unstaged, add an untracked text file and a binary file.
+    await writeFile(join(dir, 'tracked.txt'), 'line 1\nstaged line\n')
+    await run('add', 'tracked.txt')
+    await writeFile(join(dir, 'tracked.txt'), 'line 1\nstaged line\nunstaged line\n')
+    await writeFile(join(dir, 'fresh.txt'), 'hello\nworld\n')
+    await writeFile(join(dir, 'bin.dat'), Buffer.from([0, 1, 2, 3]))
+
+    const remotes = await readRemotes(dir)
+    assert.deepEqual(
+      remotes.map((r) => [r.name, r.slug]),
+      [
+        ['origin', 'Yager-42/demo'],
+        ['upstream', 'official/demo']
+      ]
+    )
+
+    const scm = await readScmChanges(dir, 100)
+    assert.deepEqual(scm.staged, [{ status: 'M', path: 'tracked.txt' }])
+    assert.deepEqual(scm.unstaged, [
+      { status: 'A', path: 'bin.dat', untracked: true },
+      { status: 'A', path: 'fresh.txt', untracked: true },
+      { status: 'M', path: 'tracked.txt' }
+    ])
+
+    const stagedDiff = await readFileDiff(dir, { kind: 'staged', path: 'tracked.txt' })
+    assert.equal(stagedDiff.binary, false)
+    assert.match(stagedDiff.patch, /\+staged line/)
+
+    const unstagedDiff = await readFileDiff(dir, { kind: 'unstaged', path: 'tracked.txt' })
+    assert.match(unstagedDiff.patch, /\+unstaged line/)
+
+    const worktreeDiff = await readFileDiff(dir, { kind: 'worktree', path: 'tracked.txt' })
+    assert.match(worktreeDiff.patch, /\+staged line/)
+    assert.match(worktreeDiff.patch, /\+unstaged line/)
+
+    const untrackedDiff = await readFileDiff(dir, { kind: 'unstaged', path: 'fresh.txt', untracked: true })
+    assert.match(untrackedDiff.patch, /@@ -0,0 \+1,2 @@/)
+    assert.match(untrackedDiff.patch, /\+hello/)
+
+    const binDiff = await readFileDiff(dir, { kind: 'unstaged', path: 'bin.dat', untracked: true })
+    assert.equal(binDiff.binary, true)
+
+    const rootCommitDiff = await readFileDiff(dir, { kind: 'commit', hash: head, parent: null, path: 'tracked.txt' })
+    assert.match(rootCommitDiff.patch, /\+line 1/)
   } finally {
     await rm(dir, { recursive: true, force: true })
   }

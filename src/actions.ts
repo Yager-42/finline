@@ -19,6 +19,19 @@ export function isRefName(value: string): boolean {
 /** A stash message: one line, no control characters. */
 export const isStashMessage = (value: string) => value.length <= 200 && !/[\x00-\x1f\x7f]/.test(value)
 
+/** A repository-relative file path passed after `--` (never absolute, traversal, or pathspec magic). */
+export function isRepoPath(value: string): boolean {
+  if (value.length === 0 || value.length > 4096) return false
+  if (value.includes('\0') || value.startsWith(':') || value.startsWith('/') || value.startsWith('\\')) return false
+  if (/^[A-Za-z]:/.test(value)) return false
+  if (value.split(/[\\/]/).some((part) => part === '..')) return false
+  return true
+}
+
+/** A commit message: non-empty after trim, no NUL bytes, bounded length. */
+export const isCommitMessage = (value: string) =>
+  value.trim().length > 0 && value.length <= 16_000 && !value.includes('\0')
+
 /** The stash actions that name an existing stash by index and hash. */
 export function stashTarget(action: GitAction): { index: number; hash: string } | null {
   switch (action.kind) {
@@ -60,6 +73,7 @@ export function changesWorktree(action: GitAction): boolean {
     case 'revert':
     case 'continue':
     case 'abort':
+    case 'discard':
       return true
     case 'createBranch':
       return action.checkout
@@ -208,6 +222,36 @@ export function buildArgs(action: GitAction, ctx: BuildContext): Built {
       if (error) return bad(error)
       if (!['soft', 'mixed', 'hard'].includes(action.mode)) return bad(`Unknown reset mode: ${action.mode}`)
       return ok('reset', `--${action.mode}`, action.to)
+    }
+    case 'stage': {
+      if (!Array.isArray(action.paths) || action.paths.length === 0) return bad('No files to stage')
+      const badPath = action.paths.find((p) => !isRepoPath(p))
+      if (badPath !== undefined) return bad(`Not a valid file path: "${badPath}"`)
+      return ok('add', '--', ...action.paths)
+    }
+    case 'stageAll':
+      return ok('add', '-A')
+    case 'unstage': {
+      if (!Array.isArray(action.paths) || action.paths.length === 0) return bad('No files to unstage')
+      const badPath = action.paths.find((p) => !isRepoPath(p))
+      if (badPath !== undefined) return bad(`Not a valid file path: "${badPath}"`)
+      return action.unborn
+        ? ok('rm', '-r', '--cached', '--', ...action.paths)
+        : ok('reset', '-q', 'HEAD', '--', ...action.paths)
+    }
+    case 'unstageAll':
+      return action.unborn ? ok('rm', '-r', '--cached', '.') : ok('reset', '-q', 'HEAD')
+    case 'discard': {
+      if (!Array.isArray(action.paths) || action.paths.length === 0) return bad('No files to discard')
+      const badPath = action.paths.find((p) => !isRepoPath(p))
+      if (badPath !== undefined) return bad(`Not a valid file path: "${badPath}"`)
+      return action.untracked
+        ? ok('clean', '-fd', '--', ...action.paths)
+        : ok('checkout', '--', ...action.paths)
+    }
+    case 'commit': {
+      if (!isCommitMessage(action.message)) return bad('Commit message cannot be empty')
+      return ok('commit', ...(action.amend ? ['--amend'] : []), '-m', action.message.trimEnd())
     }
     default:
       return bad(`Unknown action: ${(action as { kind: string }).kind}`)

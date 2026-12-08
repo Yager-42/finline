@@ -1,5 +1,17 @@
 // Panel <-> worker contract, shared by the panel and src/worker.ts.
-import type { ActionResult, Candidate, DetailsLoad, GitAction, GraphLoad, RefsLoad, StatusLoad, WorktreeLoad } from './types'
+import type {
+  ActionResult,
+  Candidate,
+  DetailsLoad,
+  DiffLoad,
+  DiffTarget,
+  GitAction,
+  GraphLoad,
+  RefsLoad,
+  ScmLoad,
+  StatusLoad,
+  WorktreeLoad
+} from './types'
 
 declare module 'orca' {
   interface PluginRequests {
@@ -18,6 +30,10 @@ declare module 'orca' {
     'commit.details': { input: { path: string; hash: string; untracked?: string }; output: DetailsLoad }
     /** Uncommitted changes (staged, unstaged, untracked) against HEAD, as a file list. */
     'worktree.changes': { input: { path: string }; output: WorktreeLoad }
+    /** Staged, unstaged (including untracked) and conflicted files for the Source Control view. */
+    'scm.changes': { input: { path: string }; output: ScmLoad }
+    /** Unified diff for a staged, unstaged, untracked or committed file. */
+    'file.diff': { input: { path: string; target: DiffTarget }; output: DiffLoad }
     /** Branch, upstream, ahead/behind, uncommitted changes and any stopped merge or rebase. */
     'repo.status': { input: { path: string }; output: StatusLoad }
     /** Local branches (with the worktree that holds each) and tags, for the branch switcher. */

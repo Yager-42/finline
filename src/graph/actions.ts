@@ -23,6 +23,13 @@ export function initActions(panel: ActionHost): void {
   host = panel
 }
 
+export const isBusy = () => busy
+
+export function onBusyChange(listener: () => void): () => void {
+  busyListeners.add(listener)
+  return () => busyListeners.delete(listener)
+}
+
 const short = (hash: string) => hash.slice(0, 7)
 const clip = (text: string, max = 48) => (text.length > max ? `${text.slice(0, max - 1)}…` : text)
 const ACTION_TIMEOUT_MS = 130_000
@@ -40,7 +47,7 @@ function setBusy(on: boolean): void {
 
 // ---- Running an action -----------------------------------------------------------------------
 
-interface Labels {
+export interface ActionLabels {
   /** "Pushing feat…" */
   busy: string
   /** "Pushed feat" */
@@ -48,7 +55,7 @@ interface Labels {
 }
 
 /** Runs an action in the worker and reports it; true when git succeeded. */
-async function perform(action: GitAction, labels: Labels): Promise<boolean> {
+export async function perform(action: GitAction, labels: ActionLabels): Promise<boolean> {
   const path = host.repoPath()
   if (!path) return false
   if (busy) {
@@ -71,7 +78,7 @@ async function perform(action: GitAction, labels: Labels): Promise<boolean> {
   return result.ok
 }
 
-function report(note: ReturnType<typeof toast>, action: GitAction, labels: Labels, result: ActionResult): void {
+function report(note: ReturnType<typeof toast>, action: GitAction, labels: ActionLabels, result: ActionResult): void {
   if (result.ok) {
     note.update({ tone: 'success', title: labels.done, detail: lastLines(result.output, 3) })
     return
@@ -139,7 +146,7 @@ async function inTerminal(action: GitAction): Promise<void> {
 
 // ---- Confirmation ----------------------------------------------------------------------------
 
-interface Guard {
+export interface ActionGuard {
   title: string
   text?: string
   confirm: string
@@ -154,14 +161,14 @@ interface Guard {
   offerStash?: string
   /** The action, from the dialog's values. */
   build: (values: Values) => GitAction
-  labels: (values: Values) => Labels
+  labels: (values: Values) => ActionLabels
 }
 
 /**
  * Checks the worktree and agents for anything the person should know, asks when there is
  * something to say (or the guard always asks), then runs.
  */
-async function guarded(guard: Guard): Promise<boolean> {
+export async function guarded(guard: ActionGuard): Promise<boolean> {
   const draft = guard.build(defaults(guard.fields))
   const warnings = changesWorktree(draft) ? await worktreeWarnings(draft) : []
   // worktreeWarnings has just re-read the status.
@@ -222,7 +229,7 @@ async function worktreeWarnings(action: GitAction): Promise<string[]> {
       status.unstaged && `${status.unstaged} modified`,
       status.untracked && `${status.untracked} untracked`
     ].filter(Boolean)
-    if (action.kind === 'stashPush') {
+    if (action.kind === 'stashPush' || action.kind === 'discard') {
       // The changes are what it is about.
     } else if (action.kind === 'reset' && action.mode === 'hard' && changed > 0) {
       warnings.push(`The worktree has uncommitted changes (${parts.join(', ')}). A hard reset throws them away.`)
@@ -271,7 +278,7 @@ const pickRemote = (values: Values, status: RepoStatus) => String(values.remote 
 
 // ---- Shared flows ----------------------------------------------------------------------------
 
-async function copy(text: string, what: string): Promise<void> {
+export async function copy(text: string, what: string): Promise<void> {
   try {
     await navigator.clipboard.writeText(text)
   } catch {

@@ -117,3 +117,49 @@ test('stash actions name the stash by index and refuse anything else', () => {
   assert.ok(changesWorktree({ kind: 'stashPop', index: 0, hash }))
   assert.ok(!changesWorktree({ kind: 'stashDrop', index: 0, hash }))
 })
+
+test('staging, discarding and commit actions validate paths and messages', () => {
+  const run = (action: GitAction) => buildArgs(action, { remotes: ['origin'] })
+  assert.deepEqual(run({ kind: 'stage', paths: ['src/app.ts', 'docs/my file.md'] }), {
+    ok: true,
+    args: ['add', '--', 'src/app.ts', 'docs/my file.md']
+  })
+  assert.deepEqual(run({ kind: 'stageAll' }), { ok: true, args: ['add', '-A'] })
+  assert.deepEqual(run({ kind: 'unstage', paths: ['src/app.ts'] }), {
+    ok: true,
+    args: ['reset', '-q', 'HEAD', '--', 'src/app.ts']
+  })
+  assert.deepEqual(run({ kind: 'unstage', paths: ['src/app.ts'], unborn: true }), {
+    ok: true,
+    args: ['rm', '-r', '--cached', '--', 'src/app.ts']
+  })
+  assert.deepEqual(run({ kind: 'unstageAll' }), { ok: true, args: ['reset', '-q', 'HEAD'] })
+  assert.deepEqual(run({ kind: 'unstageAll', unborn: true }), { ok: true, args: ['rm', '-r', '--cached', '.'] })
+  assert.deepEqual(run({ kind: 'discard', paths: ['src/app.ts'], untracked: false }), {
+    ok: true,
+    args: ['checkout', '--', 'src/app.ts']
+  })
+  assert.deepEqual(run({ kind: 'discard', paths: ['temp.txt'], untracked: true }), {
+    ok: true,
+    args: ['clean', '-fd', '--', 'temp.txt']
+  })
+  assert.deepEqual(run({ kind: 'commit', message: 'feat: add scm\n\nbody line  ', amend: false }), {
+    ok: true,
+    args: ['commit', '-m', 'feat: add scm\n\nbody line']
+  })
+  assert.deepEqual(run({ kind: 'commit', message: 'fix: typo', amend: true }), {
+    ok: true,
+    args: ['commit', '--amend', '-m', 'fix: typo']
+  })
+
+  // Invalid inputs must be rejected.
+  assert.equal(run({ kind: 'stage', paths: [] }).ok, false)
+  assert.equal(run({ kind: 'stage', paths: ['../outside.txt'] }).ok, false)
+  assert.equal(run({ kind: 'stage', paths: ['/etc/passwd'] }).ok, false)
+  assert.equal(run({ kind: 'stage', paths: ['C:\\Windows\\win.ini'] }).ok, false)
+  assert.equal(run({ kind: 'stage', paths: [':(glob)*.ts'] }).ok, false)
+  assert.equal(run({ kind: 'discard', paths: ['a\0b'], untracked: true }).ok, false)
+  assert.equal(run({ kind: 'commit', message: '   \n  ', amend: false }).ok, false)
+  assert.ok(changesWorktree({ kind: 'discard', paths: ['a.ts'], untracked: false }))
+  assert.ok(!changesWorktree({ kind: 'stage', paths: ['a.ts'] }))
+})

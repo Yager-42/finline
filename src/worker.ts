@@ -5,14 +5,17 @@ import { readFile } from 'node:fs/promises'
 import { basename } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { OrcaWorkerApi } from 'orca/worker'
-import { AUTH_FAILURE, buildArgs, CONFLICT, isRemoteAction, stashTarget } from './actions'
+import { AUTH_FAILURE, buildArgs, CONFLICT, isRemoteAction, isRepoPath, stashTarget } from './actions'
 import {
   currentBranch,
   gitDirs,
   gitVersion,
   readCommitDetails,
   readCommits,
+  readFileDiff,
   readRefList,
+  readRemotes,
+  readScmChanges,
   readStashes,
   readStatus,
   readUntrackedOfStash,
@@ -21,8 +24,16 @@ import {
   runGit,
   stashAt
 } from './git'
+import {
+  discoverSubRepos,
+  discoverWorkspaceRepos,
+  findOwningWorkspace,
+  isGitRepoOrInside,
+  normalizePathKey,
+  samePath
+} from './repos.ts'
 import { wslFingerprint, wslLookupError, wslTarget, type WslTarget } from './wsl.ts'
-import type { ActionResult, Candidate, DetailsLoad, GraphLoad, RefsLoad, StatusLoad, WorktreeLoad } from './types'
+import type { ActionResult, Candidate, DetailsLoad, DiffLoad, GraphLoad, RefsLoad, ScmLoad, StatusLoad, WorktreeLoad } from './types'
 
 const DEFAULT_LIMIT = 200
 // About 250 bytes of JSON per commit keeps a full page well under the 1 MiB answer cap.
@@ -54,7 +65,19 @@ type Resolved =
   | Exclude<GraphLoad, { ok: true } | { reason: 'git-failed' }>
 
 const isLocal = (hostId: string | null) => hostId === null || hostId === 'local'
-const samePath = (a: string, b: string) => a.replace(/\\/g, '/').toLowerCase() === b.replace(/\\/g, '/').toLowerCase()
+
+async function safeCurrentBranch(path: string): Promise<string | null> {
+  try {
+    return await currentBranch(path)
+  } catch {
+    return null
+  }
+}
+
+async function safePrimaryRemoteSlug(path: string): Promise<string | undefined> {
+  const remotes = await readRemotes(path)
+  return remotes[0]?.slug || undefined
+}
 
 /**
  * Development aid: a repo path in `<plugin>/.orca/dev-repo.txt` overrides the focused workspace,
@@ -92,12 +115,38 @@ async function resolveRepo(orca: OrcaWorkerApi, preferredPath?: string): Promise
     workspaceIdByPath.set(w.path, w.id)
     return { ok: true, path: w.path, resolvedBy, workspaceId: w.id }
   }
+  const resolveWorkspace = async (w: { path: string; id: string }, resolvedBy: string): Promise<Resolved> => {
+    if (await wslTarget(w.path)) return found(w, resolvedBy)
+    if (await isGitRepoOrInside(w.path)) return found(w, resolvedBy)
+    const nested = await discoverSubRepos(w.path)
+    if (nested.length > 0) {
+      workspaceIdByPath.set(nested[0].path, w.id)
+      return { ok: true, path: nested[0].path, resolvedBy: `${resolvedBy} (nested)`, workspaceId: w.id }
+    }
+    return {
+      ok: false,
+      reason: 'not-found',
+      message: `No git repository found in ${w.path} or its subdirectories.`
+    }
+  }
   // A pick from the panel wins over the focused workspace, but only for a path Orca lists as a
-  // local workspace: the panel can point the graph at another workspace, never at any folder.
-  const pinned = preferredPath ? workspaces.find((w) => isLocal(w.hostId) && samePath(w.path, preferredPath)) : undefined
+  // local workspace (or a Git repository discovered inside one): never an arbitrary folder.
+  const localWorkspaces = workspaces.filter((w) => isLocal(w.hostId))
+  const pinned = preferredPath ? localWorkspaces.find((w) => samePath(w.path, preferredPath)) : undefined
   // Picking the focused workspace itself is not a pick: it keeps following.
-  if (pinned && !byId.includes(pinned)) return found(pinned, 'pinned')
-  if (byId.length > 0 && isLocal(byId[0].hostId)) return found(byId[0], 'workspace id')
+  if (pinned && !byId.includes(pinned)) return resolveWorkspace(pinned, 'pinned')
+  if (preferredPath && !pinned) {
+    const nonWslLocal: typeof localWorkspaces = []
+    for (const w of localWorkspaces) {
+      if (!(await wslTarget(w.path))) nonWslLocal.push(w)
+    }
+    const owned = await findOwningWorkspace(nonWslLocal, preferredPath)
+    if (owned) {
+      workspaceIdByPath.set(owned.path, owned.workspace.id)
+      return { ok: true, path: owned.path, resolvedBy: 'pinned (nested)', workspaceId: owned.workspace.id }
+    }
+  }
+  if (byId.length > 0 && isLocal(byId[0].hostId)) return resolveWorkspace(byId[0], 'workspace id')
   // Without an id, match by name and branch.
   const matches =
     byId.length > 0
@@ -105,7 +154,7 @@ async function resolveRepo(orca: OrcaWorkerApi, preferredPath?: string): Promise
       : workspaces.filter((w) => w.name === context.displayName && (w.branch ?? null) === (context.branch || null))
 
   const local = matches.filter((w) => isLocal(w.hostId))
-  if (local.length === 1) return found(local[0], 'name+branch (local)')
+  if (local.length === 1) return resolveWorkspace(local[0], 'name+branch (local)')
 
   if (local.length > 1) {
     const candidates: Candidate[] = local.map((w) => ({ path: w.path, name: basename(w.path), branch: w.branch }))
@@ -252,7 +301,8 @@ export default function activate(orca: OrcaWorkerApi): void {
     const max = Math.min(Math.max(1, limit ?? DEFAULT_LIMIT), MAX_LIMIT)
     const from = Math.max(0, skip ?? 0)
     try {
-      const remotes = await remoteNames(resolved.path)
+      const remoteList = await readRemotes(resolved.path)
+      const remotes = remoteList.map((r) => r.name)
       const [version, branch, stashes, page] = await Promise.all([
         gitVersion(resolved.path),
         currentBranch(resolved.path),
@@ -264,7 +314,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       served.add(resolved.path)
       return {
         ok: true,
-        repo: { path: resolved.path, name: basename(resolved.path), branch, gitVersion: version },
+        repo: { path: resolved.path, name: basename(resolved.path), branch, gitVersion: version, remotes: remoteList },
         commits: page.slice(0, max),
         stashes,
         skip: from,
@@ -278,16 +328,77 @@ export default function activate(orca: OrcaWorkerApi): void {
   })
 
   orca.panels.handle('repo.list', async (): Promise<{ repos: Candidate[] }> => {
-    const { workspaces } = await orca.host.call('workspace.list', {})
-    const seen = new Set<string>()
-    const repos: Candidate[] = []
+    const [context, { workspaces }] = await Promise.all([
+      orca.host.call('workspace.readContext', {}),
+      orca.host.call('workspace.list', {})
+    ])
+    const focusedId = context?.workspaceId
+    const isFocused = (w: (typeof workspaces)[number]) =>
+      Boolean(
+        context &&
+          (focusedId
+            ? w.id === focusedId || `${w.projectId}::${w.path}` === focusedId
+            : w.name === context.displayName && (w.branch ?? null) === (context.branch || null))
+      )
+
+    const uniqueWorkspaces: typeof workspaces = []
+    const seenWorkspaces = new Set<string>()
     for (const w of workspaces) {
-      const key = w.path.replace(/\\/g, '/').toLowerCase()
-      if (!isLocal(w.hostId) || seen.has(key)) continue
-      seen.add(key)
-      repos.push({ path: w.path, name: basename(w.path), branch: w.branch ?? null })
+      if (!isLocal(w.hostId)) continue
+      const key = normalizePathKey(w.path)
+      if (seenWorkspaces.has(key)) continue
+      seenWorkspaces.add(key)
+      uniqueWorkspaces.push(w)
     }
-    return { repos: repos.sort((a, b) => a.name.localeCompare(b.name)) }
+    // Put the focused workspace first so its repositories sit at the top of the switcher menu.
+    uniqueWorkspaces.sort((a, b) => Number(isFocused(b)) - Number(isFocused(a)) || basename(a.path).localeCompare(basename(b.path)))
+
+    const seenRepos = new Set<string>()
+    const repos: Candidate[] = []
+    for (const w of uniqueWorkspaces) {
+      const focused = isFocused(w)
+      if (await wslTarget(w.path)) {
+        const key = normalizePathKey(w.path)
+        if (seenRepos.has(key)) continue
+        seenRepos.add(key)
+        repos.push({
+          path: w.path,
+          name: basename(w.path),
+          branch: w.branch ?? null,
+          group: focused ? 'Current workspace' : 'Other workspaces'
+        })
+        continue
+      }
+
+      const discovered = await discoverWorkspaceRepos(w.path)
+      if (discovered.length === 0) continue
+      const hasNested = discovered.some((r) => r.nested)
+      const group = focused
+        ? hasNested
+          ? `Repositories in ${basename(w.path)}`
+          : 'Current workspace'
+        : hasNested
+          ? `In ${basename(w.path)}`
+          : 'Other workspaces'
+
+      const resolvedEntries = await Promise.all(
+        discovered.map(async (item): Promise<Candidate | null> => {
+          const key = normalizePathKey(item.path)
+          if (seenRepos.has(key)) return null
+          seenRepos.add(key)
+          workspaceIdByPath.set(item.path, w.id)
+          const [branch, remoteSlug] = await Promise.all([
+            !item.nested && w.branch ? Promise.resolve(w.branch) : safeCurrentBranch(item.path),
+            safePrimaryRemoteSlug(item.path)
+          ])
+          return { path: item.path, name: item.name, branch, group, ...(remoteSlug ? { remoteSlug } : {}) }
+        })
+      )
+      for (const entry of resolvedEntries) {
+        if (entry) repos.push(entry)
+      }
+    }
+    return { repos }
   })
 
   orca.panels.handle('repo.status', async ({ path }, { signal }): Promise<StatusLoad> => {
@@ -348,13 +459,18 @@ export default function activate(orca: OrcaWorkerApi): void {
     const built = buildArgs(action, { remotes: await remoteNames(path) })
     if (!built.ok) return { ok: false, message: built.message }
     const { workspaces } = await orca.host.call('workspace.list', {})
-    // resolveRepo remembers the id of workspaces workspace.list leaves out (WSL runtime, remote).
-    const workspaceId = workspaces.find((w) => samePath(w.path, path))?.id ?? workspaceIdByPath.get(path)
+    // resolveRepo remembers the id of workspaces workspace.list leaves out (WSL runtime, remote)
+    // and the parent workspace id of nested repositories.
+    const directWs = workspaces.find((w) => samePath(w.path, path))
+    const mappedId = workspaceIdByPath.get(path)
+    const owningWs = directWs ?? (mappedId ? workspaces.find((w) => w.id === mappedId) : undefined)
+    const workspaceId = owningWs?.id ?? mappedId
     if (!workspaceId) return { ok: false, message: 'No Orca workspace has this repository open.' }
     // Every argument passed buildArgs' checks (names from a safe character set), so plain
     // quoting is enough for any shell the terminal runs.
-    const quote = (arg: string) => (/^[\w.\/@:+=-]+$/.test(arg) ? arg : `"${arg}"`)
-    const command = ['git', ...built.args].map(quote).join(' ')
+    const quote = (arg: string) => (/^[\w.\/@:+=-]+$/.test(arg) ? arg : `"${arg.replace(/"/g, '\\"')}"`)
+    const gitPrefix = owningWs && !samePath(owningWs.path, path) ? ['git', '-C', path] : ['git']
+    const command = [...gitPrefix, ...built.args].map(quote).join(' ')
     await orca.host.call('terminal.create', { workspaceId, title: `Finline: git ${built.args[0]}`, command })
     return { ok: true }
   })
@@ -363,6 +479,29 @@ export default function activate(orca: OrcaWorkerApi): void {
     if (!served.has(path)) return { ok: false, message: 'Unknown repository; reload the graph.' }
     try {
       return { ok: true, changes: await readWorktreeChanges(path, MAX_FILES, signal) }
+    } catch (error) {
+      return { ok: false, message: (error as Error).message }
+    }
+  })
+
+  orca.panels.handle('scm.changes', async ({ path }, { signal }): Promise<ScmLoad> => {
+    if (!served.has(path)) return { ok: false, message: 'Unknown repository; reload the graph.' }
+    try {
+      return { ok: true, changes: await readScmChanges(path, MAX_FILES, signal) }
+    } catch (error) {
+      return { ok: false, message: (error as Error).message }
+    }
+  })
+
+  orca.panels.handle('file.diff', async ({ path, target }, { signal }): Promise<DiffLoad> => {
+    if (!served.has(path)) return { ok: false, message: 'Unknown repository; reload the graph.' }
+    if (!isRepoPath(target.path)) return { ok: false, message: `Not a valid file path: ${target.path}` }
+    if (target.kind === 'commit') {
+      if (!HASH.test(target.hash)) return { ok: false, message: `Not a commit hash: ${target.hash}` }
+      if (target.parent !== null && !HASH.test(target.parent)) return { ok: false, message: `Not a commit hash: ${target.parent}` }
+    }
+    try {
+      return { ok: true, diff: await readFileDiff(path, target, signal) }
     } catch (error) {
       return { ok: false, message: (error as Error).message }
     }
