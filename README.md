@@ -1,127 +1,134 @@
 <p align="center">
-  <img src="assets/icon.png" alt="Finline logo: an orca's fin drawn as three graph lanes" width="128" height="128">
+  <img src="assets/icon.png" alt="Finline logo: an orca's fin drawn as three graph lanes" width="108" height="108">
 </p>
 
-<h1 align="center">Finline</h1>
+<h1 align="center">Finline (Enhanced Fork)</h1>
 
 <p align="center">
-  An enhanced fork of <a href="https://github.com/dennib/finline">dennib/finline</a> for
-  <a href="https://onorca.dev">Orca</a>: Git graph, multi-repo subfolder auto-discovery,
-  remote repository indicator, VS Code-style staging &amp; commit panel, and inline unified diffs
-  in Orca's right sidebar.
+  <strong>VS Code-style Source Control + Git Graph for <a href="https://onorca.dev">Orca</a></strong><br>
+  Forked from <a href="https://github.com/dennib/finline">dennib/finline</a> (MIT) with multi-repo discovery, remote indicators, staging/committing, and inline diffs.
 </p>
 
-<p align="center"><em>fin</em> (an orca's fin) + <em>line</em> (the lanes of the graph).</p>
-
-![The Finline panel with colored lanes, branch, remote and tag badges, and an expanded uncommitted changes row listing the changed files](assets/screenshot-graph.png)
-
-![The Finline panel with the right-click menu of a branch badge open: check out, merge, rebase, push, rename, delete and copy name](assets/screenshot-sidebar.png)
-
-## What's added in this fork
-
-- **Multi-repo workspace auto-discovery**: Opening a parent directory that contains multiple Git
-  repositories (e.g. a workspace holding two repos side by side) automatically detects sub-repos up
-  to 2 levels deep, opens the first repository instead of failing with `not a git repository`, and
-  lets you switch between them from the header dropdown (remembering your choice per workspace).
-- **Remotes info bar**: Displays every configured remote (`origin`, `upstream`, etc.) with its
-  short `owner/repo` slug right under the toolbar—highlighting whichever remote the current branch
-  tracks—so you can tell at a glance whether a repo points to your fork or upstream. Click to copy
-  URL, or right-click to open in the browser.
-- **VS Code-style Source Control (Changes & Commit)**:
-  - Collapsible `Changes` section above `Commits` (automatically compacts into a single `Clean` row
-    when the working tree has no changes).
-  - Unified Commit Composer with `Ctrl+Enter` commit, `Amend` toggle (auto-fills previous commit
-    message), and automatic `Stage & Commit` when nothing is staged yet.
-  - Separated **Conflicts**, **Staged**, and **Unstaged** (including untracked) lists with per-file
-    and bulk Stage (`+`), Unstage (`−`), and confirmed Discard (`↶`) actions.
-- **Inline unified Diff viewer**: Click any file in `Staged`, `Unstaged`, `Uncommitted changes`, or
-  any historical commit to open a line-numbered unified diff right inside the panel, complete with
-  quick Stage / Unstage / Discard controls.
-
-## Features
-
-- Commit graph drawn in SVG: one lane per branch, merges and forks as curves, HEAD as a hollow node.
-- Ref badges: local branches together with their remote copy (`main · origin`), remote-only
-  branches in italics, tags with a dashed border.
-- Follows the focused Orca workspace and refreshes by itself when HEAD, branches, tags or the
-  index change, from Orca, a terminal or an agent.
-- Loads 200 commits at a time as you scroll.
-- Click a commit to open its details under it: hash, parents, author and committer, the full
-  message, and the changed files as a folder tree with line counts.
-- Fits the narrow sidebar: author and hash columns appear only when there is room.
-- Git actions from a right-click on a commit or a badge (or Shift+F10, or the ⋯ in the details):
-  - branches and tags: check out, create, rename, delete, push, delete from the remote;
-  - integration: merge, rebase, cherry-pick, revert, and a banner to continue or abort a stopped
-    one;
-  - reset (soft, mixed, hard) and copying a hash or name.
-- Fetch, pull and push in the header, with how far the branch is ahead and behind.
-- Every action shows the git command it will run. Finline warns before changing files that have
-  uncommitted changes or that an agent is working on, and asks before anything destructive.
-
-## Install
-
-Install directly from this GitHub fork via the Orca CLI:
+<p align="center">
+  基于 <a href="https://github.com/dennib/finline">dennib/finline</a> 增强的 Orca Git 面板插件：自动识别多仓库子目录、展示远端仓库（一眼区分 fork / 官方仓）、VS Code 风格暂存与提交、以及内置彩色 Diff 查看器。
+</p>
 
 ```sh
 orca plugin install Yager-42/finline
 ```
 
-(Orca will print an approval fingerprint; re-run with `--approve <fingerprint>` to enable the
-trusted worker, then open the **Finline** tab in the right sidebar. If you also have the upstream
-`dennib.finline` installed, disable one with `orca plugin disable dennib.finline` to avoid duplicate
-sidebar tabs.)
+---
 
-Requires Orca 1.4.248 or later and `git` on your `PATH`.
+## Preview / 界面预览
 
-## Access it asks for
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="assets/screenshot-scm.png" alt="VS Code-style Changes, Commit Composer and Git Graph" width="340"><br>
+      <sub><b>Source Control + Graph</b> — Commit Composer, Amend, Stage/Unstage/Discard &amp; Commit Graph</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="assets/screenshot-remotes.png" alt="Remotes bar showing origin fork vs upstream and compact clean state" width="340"><br>
+      <sub><b>Remotes &amp; Clean View</b> — <code>origin</code> vs <code>upstream</code> at a glance, compact <code>Clean</code> bar</sub>
+    </td>
+  </tr>
+</table>
 
-Finline is a **full-access** plugin (`trusted-worker`): Orca asks you to approve it on install.
+---
 
-- **Runs a worker process** that calls your system `git` in the focused workspace's folder and
-  watches that repository's `.git` folder for changes. It reads on its own; it changes the
-  repository only when you pick an action, with fixed git arguments it validates first. On
-  Windows, for a repository inside WSL, it runs that git through `wsl.exe`. It runs no other
-  program and reads none of Orca's own files.
-- **`workspace:read`**: reads the focused workspace's name and branch, and the list of workspaces,
-  to find which repository to show.
-- **`agent:read`**: sees whether an agent is working in the workspace, to warn you before an
-  action changes its files.
-- **`terminal:send`**: when a fetch, pull or push needs credentials git cannot ask for in the
-  background, "Run in terminal" opens a new Orca terminal with that git command.
+## What Changed vs. Upstream (`dennib/finline` v0.5.1) / 核心增强对比
 
-Finline itself makes no network requests and collects no data. Fetch, pull and push reach your
-remotes through git, with your git credentials.
+| Scenario / 场景 | Upstream `dennib/finline` | This Fork (`Yager-42/finline`) |
+| --- | --- | --- |
+| **Multi-repo parent folder**<br>父目录下挂多个 Git 子仓库 | Fails with `fatal: not a git repository` | **Auto-discovers** nested `.git` repos (up to 2 levels deep), opens the first automatically, and switches via header dropdown (remembered per workspace) |
+| **Fork vs. Official remote**<br>分辨远端是 fork 还是官方仓 | Not shown in panel | **Remotes strip** under toolbar (`origin`, `upstream`, … with `owner/repo` slug & active tracking dot) + remote slug shown in repo switcher; click to copy URL, right-click to open in browser |
+| **Stage / Unstage / Commit**<br>暂存、撤销与提交 | View-only uncommitted list | **VS Code-style `Changes` panel** above `Commits`: unified Commit Composer (`Ctrl+Enter`, `Amend`, `Stage & Commit`), separate Conflicts / Staged / Unstaged lists, per-file & bulk Stage (`+`), Unstage (`−`), confirmed Discard (`↶`), auto-compacts to `Clean` when empty |
+| **Code Diff**<br>代码差异预览 | Not implemented ("Diffs are planned") | **Built-in slide-over Unified Diff viewer** with old/new line numbers, colorized `+`/`-` highlights, and inline Stage/Unstage/Discard buttons — works for Staged, Unstaged, Untracked, and every historical Commit file |
 
-## Known limitations
+---
 
-- Orca does not yet tell plugins the focused workspace's folder, so Finline matches it by name and
-  branch. When two workspaces share both (for example two worktrees on `develop`), Finline asks you
-  once which repository it is.
-- Workspaces on remote (SSH) hosts are not supported yet: Orca doesn't tell plugins how to reach
-  a workspace's host, and Finline never guesses one. The panel says so instead of showing a graph.
-- On Windows, repositories inside WSL (whether Orca runs them in its WSL runtime or opens them as
-  `\\wsl.localhost\…` folders) run `git` inside their distribution through `wsl.exe`, so that
-  distribution needs `git`. Windows can't watch files inside WSL, so Finline checks those
-  repositories for changes every 10 seconds instead of watching them.
+## Key Features / 完整功能
 
-## Development
+### Added in This Fork / 本分支新增
+- **Multi-repo workspace discovery (`src/repos.ts`)**
+  - Detects regular `.git` directories and `.git` files (worktrees / submodules) up to 2 levels inside local workspace folders while skipping hidden directories and heavy build/vendor folders (`node_modules`, `target`, `dist`, etc.).
+  - Enforces strict workspace boundary checks so the panel can never run `git` against arbitrary folders outside Orca's local workspaces.
+  - Passes `git -C <subrepo>` automatically when falling back to an interactive Orca terminal for remote credentials.
+- **Remotes info bar (`src/graph/scm.ts`, `src/git.ts`)**
+  - Parses `git remote -v` (redacting any embedded HTTP credentials), formats concise `owner/repo` labels, and orders `origin`, `upstream`, then alphabetically.
+  - Highlights whichever remote the current branch tracks (`status.upstream`).
+  - Left-click copies the remote URL; right-click copies URL/slug or opens the repository in your browser.
+- **VS Code-style Source Control panel (`src/graph/scm.ts`, `src/actions.ts`)**
+  - Collapsible `Changes` and `Commits` sections. When the working tree is clean, `Changes` automatically collapses into a single compact `Clean` row with a quick `Amend` trigger.
+  - Unified Commit Composer with per-repo draft persistence, `Ctrl+Enter` / `Cmd+Enter` commit, `Amend` toggle (auto-fills the previous commit message when empty), and automatic `Stage & Commit` when nothing is staged yet.
+  - Separated **Conflicts**, **Staged**, and **Unstaged** (tracked + untracked) sections with hover and bulk `+` Stage / `−` Unstage / `↶` Discard (with confirmation dialog).
+- **Inline Unified Diff viewer (`src/diff.ts`, `src/graph/diff-view.ts`)**
+  - Click any file in `Staged`, `Unstaged`, the graph's `Uncommitted changes` row, or any expanded commit's file tree to inspect its unified diff immediately.
+  - Supports untracked new files, binary detection, large-diff truncation protection, `Esc` to close, and live auto-refresh on file save.
+
+### Inherited from Upstream `dennib/finline` / 继承原版能力
+- SVG commit graph with colored branch lanes, merge/fork curves, hollow `HEAD` node, and virtual rows for uncommitted changes and stashes.
+- Ref badges (`main · origin`, remote-only branches, tags) and searchable branch/tag switcher dropdown.
+- Header `Fetch`, `Pull`, `Push`, `Stash` toolbar with ahead/behind/dirty counts.
+- Right-click context menus on commits, refs, and stashes: checkout, branch/tag CRUD, merge, rebase, cherry-pick, revert, reset (`soft`/`mixed`/`hard`), stash apply/pop/branch/drop, and conflict continue/abort banner.
+- Windows WSL support (`\\wsl.localhost\…` and Orca WSL runtime paths).
+
+---
+
+## Install / 安装方式
+
+Requires **Orca >= 1.4.248** and `git` on your `PATH`.
 
 ```sh
-orca plugin dev watch .                # load this folder into Orca and stream its logs
-node --test src/*.test.ts              # layout and git parser tests (Node >= 22.18)
-orca plugin validate .                 # the catalog's manifest checks
+orca plugin install Yager-42/finline
 ```
 
-- `src/worker.ts` (worker): resolves the repository, runs `git`, watches `.git`.
-- `src/layout.ts`: assigns lanes and routes edges; pure, with tests.
-- `src/graph/` (html panel): draws the graph and the commit list.
+Orca will display the plugin's requested capabilities and an approval fingerprint; re-run the printed command with `--approve <fingerprint>` to enable it, then open the **Finline** tab in Orca's right sidebar.
 
-To try the panel on another repository, put its path in `.orca/dev-repo.txt` (git-ignored). The
-worker then shows that repository instead of the focused workspace.
+> **Tip / 提示**: If you previously installed the catalog version (`dennib.finline`), disable it so the right sidebar doesn't show two Finline tabs:
+> ```sh
+> orca plugin disable dennib.finline
+> ```
 
-Notes from the first prototype are in [docs/prototype-findings.md](docs/prototype-findings.md).
+---
 
-## License
+## Access & Security / 权限说明
 
-[MIT](LICENSE) © 2026 Denni Bevilacqua, modifications © 2026 Yager-42.
-Forked from [dennib/finline](https://github.com/dennib/finline).
+This fork uses the **exact same permissions** as upstream `dennib/finline` (no extra capabilities added):
+
+- **`trusted-worker`**: Runs a local Node.js worker that invokes system `git` (`execFile`, no shell) strictly inside Orca's local workspaces (or discovered Git sub-repositories inside them) and watches `.git` / working tree changes. Every write operation is validated through typed `GitAction` allowlists in `src/actions.ts`.
+- **`workspace:read`**: Reads the focused workspace and local workspace list to resolve repositories.
+- **`agent:read`**: Checks whether an Orca coding agent is currently working before destructive worktree actions.
+- **`terminal:send`**: Opens an Orca terminal for remote `fetch`/`pull`/`push` when Git needs interactive credentials.
+
+No telemetry, no external servers, no reading of Orca's internal databases.
+
+---
+
+## Development / 本地开发
+
+There is **no build step** and no `package.json`—Orca transpiles TypeScript sources directly.
+
+```sh
+node --test src/*.test.ts          # run all unit & integration tests (Node >= 22.18)
+orca plugin validate .             # validate orca-plugin.json manifest
+orca plugin dev load .             # load locally as local.finline (hot-reloads on edit)
+orca plugin dev watch .            # stream logs and reload on save
+```
+
+Key source modules:
+- `src/repos.ts` — nested Git repository discovery & workspace boundary checks
+- `src/git.ts` — `git` CLI wrapper, remote URL parser, porcelain v2 SCM status, unified diff reader
+- `src/diff.ts` — pure unified diff hunk/line parser
+- `src/actions.ts` — typed `GitAction` validator & argument builder
+- `src/worker.ts` — Orca plugin worker & file watchers
+- `src/graph/` — HTML panel (`main.ts`, `scm.ts`, `diff-view.ts`, `actions.ts`, `overlay.ts`, `style.css`)
+
+---
+
+## License & Attribution
+
+[MIT License](LICENSE)
+
+- Original work © 2026 [Denni Bevilacqua](https://github.com/dennib) ([`dennib/finline`](https://github.com/dennib/finline))
+- Fork enhancements © 2026 [Yager-42](https://github.com/Yager-42)
